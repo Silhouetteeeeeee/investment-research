@@ -23,9 +23,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * 单一报告期的业绩报表（东财 datacenter {@code RPT_LICO_FN_CPD}）：按 {@code result.pages} 翻完全部页，
+ * 单一报告期的业绩报表（东财 datacenter {@code RPT_LICO_FN_CPD}）：按 {@code result.pages} 逐页抓取，
  * 只保留 A 股且代码为 6 位数字的行，同一代码多行时取 {@code UPDATE_DATE} 最新的一行。
- * 任何一页结构异常都抛 {@link UpstreamException}，绝不返回半张表；首页 {@code result} 缺失视为空期。
+ * 结构异常或 {@code success:false} 抛 {@link UpstreamException}，不返回半张表；
+ * 声明页数抓完、遇空页或缺失 {@code result}/{@code data}（且 success 为真或缺失）即结束。
  */
 @Component
 public class ScreenFinanceSource {
@@ -54,14 +55,23 @@ public class ScreenFinanceSource {
         int pages = 1;
         for (int page = 1; page <= pages; page++) {
             String url = url(page, reportDate);
+            // 传输层失败（含 HTTP 5xx）原样上抛，不能被下面 JSON 解析的 catch 重包成 status 0
+            String body = client.get(url, Map.of());
             JsonNode root;
             try {
-                root = MAPPER.readTree(client.get(url, Map.of()));
+                root = MAPPER.readTree(body);
             } catch (JsonProcessingException | RuntimeException error) {
                 // WAF/HTML/截断响应都不是“空期”，按上游失败处理
                 throw new UpstreamException(0, url, error);
             }
             if (root == null || !root.isObject()) {
+                throw new UpstreamException(0, url);
+            }
+            JsonNode success = root.get("success");
+            // success:false（或非布尔值）是上游报错，不能伪装成空报告期
+            if (success != null
+                    && !success.isNull()
+                    && !(success.isBoolean() && success.booleanValue())) {
                 throw new UpstreamException(0, url);
             }
             JsonNode result = root.get("result");
@@ -71,8 +81,8 @@ public class ScreenFinanceSource {
             if (!result.isObject()) {
                 throw new UpstreamException(0, url);
             }
-            if (page == 1 && result.path("pages").isNumber()) {
-                pages = Math.max(1, result.path("pages").asInt(1));
+            if (page == 1) {
+                pages = pages(result.get("pages"), url);
             }
             JsonNode data = result.get("data");
             if (data == null || data.isNull()) {
@@ -101,7 +111,7 @@ public class ScreenFinanceSource {
     }
 
     /** 最新已结束季度末向前 4 个季度末 + 前 4 个年报期，按时间倒序去重。 */
-    static List<String> reportPeriods(LocalDate today) {
+    public static List<String> reportPeriods(LocalDate today) {
         YearMonth quarter =
                 YearMonth.of(today.getYear(), ((today.getMonthValue() - 1) / 3 + 1) * 3);
         if (quarter.atEndOfMonth().isAfter(today)) {
@@ -129,6 +139,21 @@ public class ScreenFinanceSource {
                 + "&pageSize="
                 + PAGE_SIZE
                 + "&sortColumns=SECURITY_CODE&sortTypes=1";
+    }
+
+    /** 缺失 pages 视为 1 页；数字或数字字符串均可，存在但解析不了按上游失败。 */
+    private static int pages(JsonNode node, String url) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return 1;
+        }
+        if (node.isNumber()) {
+            return Math.max(1, node.asInt());
+        }
+        try {
+            return Math.max(1, Integer.parseInt(node.asText("").trim()));
+        } catch (NumberFormatException error) {
+            throw new UpstreamException(0, url, error);
+        }
     }
 
     private static ScreenFinance parse(JsonNode item) {

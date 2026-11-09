@@ -7,12 +7,15 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.investmentresearch.core.domain.screen.ScreenFinance;
 import com.investmentresearch.data.upstream.RestClientUpstreamClient;
+import com.investmentresearch.data.upstream.UpstreamException;
+import java.lang.reflect.Modifier;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,7 +42,14 @@ class ScreenFinanceSourceTest {
     }
 
     @Test
-    void report_periods_at_2026_11_09_are_4_quarters_plus_4_annuals_deduped() {
+    void report_periods_at_2026_11_09_are_4_quarters_plus_4_annuals_deduped() throws Exception {
+        // Task 7 的 ScreenDataSync 在 data.sync 包，必须是 public 才能调用
+        assertThat(
+                        Modifier.isPublic(
+                                ScreenFinanceSource.class
+                                        .getMethod("reportPeriods", LocalDate.class)
+                                        .getModifiers()))
+                .isTrue();
         assertThat(ScreenFinanceSource.reportPeriods(LocalDate.of(2026, 11, 9)))
                 .containsExactly(
                         "2026-09-30",
@@ -156,6 +166,37 @@ class ScreenFinanceSourceTest {
         assertThat(parsed.updateDate()).isNull();
     }
 
+    @Test
+    void success_false_throws_instead_of_empty_period() {
+        stubPage(1, "{\"success\":false,\"result\":null}");
+
+        assertThatThrownBy(() -> source().fetch("2026-09-30"))
+                .isInstanceOf(UpstreamException.class);
+    }
+
+    @Test
+    void malformed_root_result_or_data_throws() {
+        assertFetchThrows("[]");
+        assertFetchThrows("{\"success\":true,\"result\":\"x\"}");
+        assertFetchThrows("{\"success\":true,\"result\":{\"pages\":1,\"data\":{}}}");
+        // pages 存在但解析不了不能悄悄退化成 1 页
+        assertFetchThrows("{\"success\":true,\"result\":{\"pages\":\"abc\",\"data\":[]}}");
+    }
+
+    @Test
+    void pages_as_numeric_string_paginates() throws Exception {
+        stubPage(1, body("2", List.of(row("600600", "A股"))));
+        stubPage(2, body("2", List.of(row("000001", "A股"))));
+
+        List<ScreenFinance> rows = source().fetch("2026-09-30");
+
+        assertThat(rows).extracting(ScreenFinance::code).containsExactly("000001", "600600");
+        server.verify(
+                1,
+                getRequestedFor(urlPathEqualTo(PATH))
+                        .withQueryParam("pageNumber", equalTo("2")));
+    }
+
     private ScreenFinanceSource source() {
         return new ScreenFinanceSource(new RestClientUpstreamClient(), server.baseUrl() + PATH);
     }
@@ -171,7 +212,14 @@ class ScreenFinanceSourceTest {
                                         .withBody(body)));
     }
 
-    private static String body(int pages, List<Map<String, Object>> data)
+    private void assertFetchThrows(String body) {
+        server.resetAll();
+        stubPage(1, body);
+        assertThatThrownBy(() -> source().fetch("2026-09-30"))
+                .isInstanceOf(UpstreamException.class);
+    }
+
+    private static String body(Object pages, List<Map<String, Object>> data)
             throws JsonProcessingException {
         return MAPPER.writeValueAsString(
                 Map.of("success", true, "result", Map.of("pages", pages, "data", data)));
