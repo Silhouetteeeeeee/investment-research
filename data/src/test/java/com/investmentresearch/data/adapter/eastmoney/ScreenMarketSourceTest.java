@@ -48,18 +48,25 @@ class ScreenMarketSourceTest {
     }
 
     @Test
-    void pages_until_total_is_reached_and_skips_empty_pages() throws Exception {
-        stubPage(1, body(250, rows(1, 100)));
-        stubPage(2, body(250, rows(101, 100)));
-        stubPage(3, body(250, List.of()));
+    void pages_until_total_is_reached_and_stops_at_the_page_cap() throws Exception {
+        stubPage(1, body(300, rows(1, 100)));
+        stubPage(2, body(300, rows(101, 100)));
+        stubPage(3, body(300, rows(201, 100)));
 
         List<ScreenQuote> quotes = source().fetchAll();
 
-        assertThat(quotes).hasSize(200);
-        verifyPageRequests(1);
+        assertThat(quotes).hasSize(300);
+        // 末页已满，但 3 页就是 total 推出的上限：不能再请求第 4 页
+        server.verify(0, getRequestedFor(urlPathEqualTo(CLIST_PATH)).withQueryParam("pn", equalTo("4")));
         verifyPageRequests(2);
         verifyPageRequests(3);
-        server.verify(0, getRequestedFor(urlPathEqualTo(CLIST_PATH)).withQueryParam("pn", equalTo("4")));
+        server.verify(
+                getRequestedFor(urlPathEqualTo(CLIST_PATH))
+                        .withQueryParam("pn", equalTo("1"))
+                        .withQueryParam("pz", equalTo("100"))
+                        .withQueryParam("fid", equalTo("f12"))
+                        .withQueryParam("fs", equalTo(ScreenMarketSource.FS))
+                        .withQueryParam("fields", equalTo(ScreenMarketSource.FIELDS)));
     }
 
     @Test
@@ -127,6 +134,34 @@ class ScreenMarketSourceTest {
     }
 
     @Test
+    void short_page_before_total_throws_instead_of_partial_list() throws Exception {
+        stubPage(1, body(250, rows(1, 100)));
+        stubPage(2, body(250, rows(101, 40)));
+
+        assertThatThrownBy(() -> source().fetchAll()).isInstanceOf(UpstreamException.class);
+    }
+
+    @Test
+    void differing_total_on_a_later_page_throws() throws Exception {
+        stubPage(1, body(250, rows(1, 100)));
+        stubPage(2, body(200, rows(101, 100)));
+        // 旧实现会忽略第 2 页的 total，靠第 3 页结束并返回 250 行；这里必须因 total 漂移而抛
+        stubPage(3, body(200, rows(201, 50)));
+
+        assertThatThrownBy(() -> source().fetchAll()).isInstanceOf(UpstreamException.class);
+    }
+
+    @Test
+    void rows_without_a_code_are_skipped_without_failing_the_total_check() throws Exception {
+        stubPage(1, body(2, List.of(row("600600"), row(""))));
+
+        List<ScreenQuote> quotes = source().fetchAll();
+
+        assertThat(quotes).hasSize(1);
+        assertThat(quotes.get(0).code()).isEqualTo("600600");
+    }
+
+    @Test
     void missing_f124_falls_back_to_the_injected_clock() throws Exception {
         Map<String, Object> row = row("000001");
         row.remove("f124");
@@ -160,7 +195,8 @@ class ScreenMarketSourceTest {
 
     private static String body(int total, List<Map<String, Object>> diff)
             throws JsonProcessingException {
-        return MAPPER.writeValueAsString(Map.of("rc", 0, "data", Map.of("total", total, "diff", diff)));
+        return MAPPER.writeValueAsString(
+                Map.of("rc", 0, "data", Map.of("total", total, "diff", diff)));
     }
 
     private static List<Map<String, Object>> rows(int first, int count) {

@@ -23,7 +23,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 全市场收盘行情快照：东财 clist 一页 100 条，页数由首页 total 推出；
- * 空页/不足一页也作为兜底终点。任一页结构异常即抛 {@link UpstreamException}，绝不返回半张表。
+ * 空页/不足一页也作为兜底终点。任一页结构异常、total 中途漂移或最终行数不足 total
+ * 都抛 {@link UpstreamException}，绝不返回半张表。
  */
 @Component
 public class ScreenMarketSource {
@@ -55,26 +56,43 @@ public class ScreenMarketSource {
     public List<ScreenQuote> fetchAll() {
         List<ScreenQuote> quotes = new ArrayList<>();
         long maxEpoch = 0;
+        long total = -1;
+        int served = 0;
         int pages = Integer.MAX_VALUE;
         for (int page = 1; page <= pages; page++) {
             JsonNode data = fetchPage(page);
             JsonNode diff = data.path("diff");
-            if (page == 1 && data.path("total").isNumber()) {
-                pages = (int) ((data.path("total").asLong() + PAGE_SIZE - 1) / PAGE_SIZE);
+            // total 只在存在时作为信号：首页用它推页数，后续页用它发现中途漂移
+            long pageTotal = data.path("total").isNumber() ? data.path("total").asLong() : -1;
+            if (page == 1 && pageTotal >= 0) {
+                total = pageTotal;
+                pages = (int) ((total + PAGE_SIZE - 1) / PAGE_SIZE);
+            } else if (total >= 0 && pageTotal >= 0 && pageTotal != total) {
+                throw new UpstreamException(0, endpoint);
             }
             if (diff.isEmpty()) {
                 break;
             }
+            // total 数的是上游返回的行，含随后被跳过的空代码行
+            served += diff.size();
             for (JsonNode item : diff) {
+                String code = item.path("f12").asText("").trim();
+                if (code.isEmpty()) {
+                    continue;
+                }
                 long epoch = item.path("f124").asLong(0);
                 if (epoch > maxEpoch) {
                     maxEpoch = epoch;
                 }
-                quotes.add(parse(item));
+                quotes.add(parse(item, code));
             }
             if (diff.size() < PAGE_SIZE) {
                 break;
             }
+        }
+        // 中途空页/短页提前收尾时，行数不足 total 说明上游截断，必须整批失败
+        if (total >= 0 && served < total) {
+            throw new UpstreamException(0, endpoint);
         }
 
         // trade_date 取整批 f124 的最大值：节假日同步时它是上一交易日，不会标成今天
@@ -129,9 +147,9 @@ public class ScreenMarketSource {
         return data;
     }
 
-    private static ScreenQuote parse(JsonNode item) {
+    private static ScreenQuote parse(JsonNode item, String code) {
         return new ScreenQuote(
-                item.path("f12").asText("").trim(),
+                code,
                 item.path("f14").asText("").trim(),
                 text(item.get("f100")),
                 number(item.get("f2")),
