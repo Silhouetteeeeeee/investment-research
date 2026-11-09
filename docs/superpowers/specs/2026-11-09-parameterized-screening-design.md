@@ -1,6 +1,4 @@
-
-
-    # 全市场参数化筛选（`screen_stocks`）设计
+# 全市场参数化筛选（`screen_stocks`）设计
 
 日期：2026-11-09 · 状态：已实现
 
@@ -20,9 +18,9 @@
 ## 3. 非目标 / 反目标
 
 - 不做加权综合评分，不输出「推荐买入」；排序不等于优劣判断。
-- 不建全市场财务数据库，不引入新的定时同步任务；数据按需抓取并做进程内缓存。
+- 不建除 `screen_quote` / `screen_finance` 两张快照表之外的全市场财务数据库，也不在查询时逐只打上游取数；每日 15:30 同步与启动补跑已采纳（见 §5.1），工具查询只读本地快照。
 - 不做行业分类匹配、不做自由表达式/DSL、不接受模型传字段名以外的文本。
-- 不!e做回测，不承诺任何收益。
+- 不做回测，不承诺任何收益。
 - 不改 Python 金标准：新工具是 Java 独有，schema 手写，`ToolSchemasTest` 注明。
 
 ## 4. 工具契约
@@ -117,7 +115,7 @@
 
 两个上游接口，都是东财公开 JSON（项目已有同源依赖，无需 key）：
 
-- **行情快照**：`push2.eastmoney.com/api/qt/clist/get`，`fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23`（沪深主板 + 创业板 + 科创板，不含北交所），`pz=100` 分页，约 56 页；字段 `f2,f3,f6,f8,f9,f12,f14,f20,f21,f23,f100,f124`。
+- **行情快照**：`push2.eastmoney.com/api/qt/clist/get`，`fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23`（沪深主板 + 创业板 + 科创板，不含北交所），`pz=100` 分页，约 56 页；字段 `f2,f3,f6,f8,f9,f12,f14,f20,f23,f100,f124`。
 - **财务报告**：`datacenter-web.eastmoney.com/api/data/v1/get`，`reportName=RPT_LICO_FN_CPD`，按 `REPORTDATE` 过滤，只取上表用到的列，`pageSize=500`，单期约 12–24 页；只保留 `SECURITY_TYPE=A股`，按 `SECURITY_CODE` 去重（多行取 `UPDATE_DATE` 最新）。
 
 ### 5.1 每天同步一遍
@@ -146,7 +144,7 @@
 
 ## 6. 失败与降级
 
-- 同步失败（行情或财务）→ 保留旧数据，记 ERROR 日志，页面/工具不感知；下一次 15:30 重试。
+- 同步失败（行情或财务）→ 保留旧数据，记 WARN 日志，页面/工具不感知；下一次 15:30 重试。
 - 行情表为空 → 返回失败「行情快照尚未同步」，不返回空名单冒充结果。
 - 财务表为空：只用行情的查询照常工作；条件或排序需要财务字段时才失败「财务数据尚未同步」（由 `StockScreen` 判断是否需要财务）。
 - 某只股票缺某指标 → 该指标为 null，条件判为不满足；不因个别股票缺数据让整次查询失败。
@@ -161,11 +159,11 @@
 | core 纯逻辑 | `core/research/StockScreen.java` | 校验条件、合并行情与财务、过滤、多级排序、截断；无 IO，单测覆盖 |
 | core 端口 | `core/port/StockScreenPort.java` | `ToolResult screen(StockScreenQuery query)` |
 | core 工具 | `core/tool/ScreenStocksTool.java` | schema、参数解析与钳位，委托端口 |
-| core 模型 | `core/domain/StockScreenQuery.java` 等 | filters/sort 的结构 |
+| core 模型 | `core/domain/screen/StockScreenQuery.java` 等 | filters/sort 的结构 |
 | data 同步 | `data/sync/ScreenDataSync.java` | 15:30 一次同步行情 + 财务，启动补跑，受 `app.screen.sync-enabled` 控制 |
 | data 抓取 | `data/adapter/eastmoney/ScreenMarketSource.java`、`ScreenFinanceSource.java` | clist / RPT_LICO_FN_CPD 分页与解析 |
-| data 持久化 | `data/persistence/ScreenSnapshotStore.java` + 两个 Mapper/Entity | `screen_quote` / `screen_finance` 的 upsert 与读取 |
-| data 端口实现 | `data/adapter/ScreenSnapshotAdapter.java` | 读表 + 计算派生字段，实现 `StockScreenPort` |
+| data 持久化 | `data/persistence/ScreenSnapshotStore.java` | `screen_quote` / `screen_finance` 的 upsert 与读取（`JdbcTemplate`） |
+| data 端口实现 | `data/adapter/eastmoney/ScreenSnapshotAdapter.java` | 读表 + 计算派生字段，实现 `StockScreenPort` |
 | 迁移 | `V14__screen_snapshot.sql` | 两张表 |
 | 资源 | `tool-schemas.json` 第 39 条 | 手写 schema |
 | 装配 | `AssistantConfig`（聊天 34 个）、`TradingConfig`（交易 38 个） | 注册工具 |

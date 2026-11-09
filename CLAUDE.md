@@ -28,10 +28,12 @@
 ```bash
 cd /d/Programming/investment-research
 export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10        # 本机 JDK 21 位置
-./mvnw verify                    # 期望 core 229 / data 175 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY）
+./mvnw verify                    # 期望 core 226 / data 175 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY）
 ./mvnw -q spotless:check         # 期望退出 0
 git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 ```
+
+（提交基线是 core 226 / data 175 / app 107；当前本地工作区因未提交的 `AgentEngine`/`AgentEngineTest` 改动（+3 个用例，不属于参数化筛选特性）会显示 core 229。）
 
 - 单模块构建必须 `-pl <mod> -am`，裸 `-pl data` 会用本地仓库里的旧 `core` jar。
 - 离线可用：`./mvnw -o ...`。

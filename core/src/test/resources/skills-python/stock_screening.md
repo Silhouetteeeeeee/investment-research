@@ -21,7 +21,7 @@
 {"filters": [{"field": "ocf_positive_years", "op": ">=", "value": 3}, {"field": "revenue_growth", "op": ">=", "value": 15}, {"field": "profit_growth", "op": ">=", "value": 15}], "sort": [{"field": "profit_growth", "order": "desc"}], "limit": 20}
 ```
 
-每只候选都带 `quote:` / `finance:` 来源，引用时原样使用；财务指标按 `report_date` 引用。筛完仍按第二步复核，不能把名单直接当结论。
+筛选模式下每只候选都带 `quote:` / `finance:` 来源，引用时原样使用；财务指标按 `report_date` 引用。筛完仍按第二步复核，不能把名单直接当结论。
 
 第二步：基本面复核。从候选里挑 3 到 5 只继续查，不要对十几只逐一展开（上下文和接口成本都不允许）。每只至少调用：
 - get_company_profile：确认行业与主营业务，避免把不同生意混在一起比较。

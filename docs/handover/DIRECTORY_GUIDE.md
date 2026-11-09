@@ -82,7 +82,7 @@
 | `app/src/test/java/.../{api,e2e,security,trading}` | 25 个测试类（含 `ModuleBoundaryTest`（ArchUnit）、`SkillContentTest`、`AssistantWiringTest`、`TradingSchedulerTest`），另有评测/冒烟辅助类 |
 | `core/src/test/resources/golden/` | 7 个场景金标准 + `tools/`（99 个工具黄金）+ `rows/`（102 个数据库行黄金） |
 | `core/src/test/resources/fixtures/` | `stock-snapshot.db`（冻结行情/财报库）、`research-memory.db`（旧档案样本） |
-| `core/src/test/resources/skills-python/` | 14 个 Python 原文快照（`business_model` 无快照），用于 skill 正文逐字比对 |
+| `core/src/test/resources/skills-python/` | 14 个快照：13 个 Python 原文快照 + `stock_screening.md`（跟踪 Java skill，含 Java 独有的 `screen_stocks` 用法；`business_model` 无快照），用于 skill 正文逐字比对 |
 | `data/src/test/resources/wiremock/eastmoney` | 82 个映射（含 56 页股票列表） |
 | `data/src/test/resources/wiremock/market` | 21 个映射（新浪/腾讯/同花顺/财联社/乐咕/东财/央视） |
 | `data/src/test/resources/wiremock/sina` | 15 个映射（5 家公司 × 三张报表） |

@@ -14,10 +14,12 @@
 ```bash
 cd /d/Programming/investment-research
 export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10
-./mvnw verify                    # 期望：core 229 / data 175 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY）
+./mvnw verify                    # 期望：core 226 / data 175 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY）
 ./mvnw -q spotless:check         # 期望：退出 0
 git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 ```
+
+提交基线是 core 226 / data 175 / app 107；当前本地工作区因未提交的 `AgentEngine`/`AgentEngineTest` 改动（+3 个用例，不属于参数化筛选特性）会显示 core 229。
 
 若数字与本文不符，**以代码和实跑为准**，并更新本目录对应文档。
 

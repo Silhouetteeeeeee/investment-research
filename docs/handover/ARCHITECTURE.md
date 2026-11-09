@@ -231,7 +231,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     EM["东财 clist（行情，约 56 页）"] --> MS["ScreenMarketSource"]
-    EF["东财 RPT_LICO_FN_CPD（业绩报表，约 8 期）"] --> FS["ScreenFinanceSource"]
+    EF["东财 RPT_LICO_FN_CPD（业绩报表，约 7 期）"] --> FS["ScreenFinanceSource"]
     MS --> SY["ScreenDataSync（15:30 + 启动补跑）"]
     FS --> SY
     SY -->|"事务内整表替换 / upsert"| SQ[("screen_quote / screen_finance")]

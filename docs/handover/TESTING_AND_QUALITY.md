@@ -12,7 +12,7 @@ export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10    # 本机已有的 JDK 21
 
 Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8` 再读。
 
-最近一次完整结果（2026-11-01 接入 OpenTelemetry 后）：`./mvnw verify` 通过，**core 130 / data 134 / app 81**；`spotless:check` 退出 0。交易分支整分支评审修复后（2026-11-07）：**core 191 / data 146 / app 106**；经验文档功能合入后：**core 204 / data 146 / app 107**；会话级引用注册表修复后（2026-11-09）：**core 207 / data 146 / app 107**（`AgentEngineTest` 新增 3 个用例：续聊引用、注册表跨压缩/重启、旧会话从历史恢复）；参数化筛选合入后（2026-11-09）：**core 229 / data 175 / app 107**。最近一次 `spotless:check` 退出 0。新增覆盖：`StockScreenTest`（18，AND 过滤/缺值/boards/多级排序）、`ScreenStocksToolTest`（4）、`ScreenMarketSourceTest`（8）、`ScreenFinanceSourceTest`（7）、`ScreenSnapshotAdapterTest`（4）、`ScreenSnapshotStoreTest`（5）、`ScreenDataSyncTest`（5）；`ToolSchemasTest` 改为 39 条，`TradingWiringTest` 改为聊天 34 / 交易 38。此前覆盖：`TracingConfigTest`（endpoint 为空/SDK 关闭时不建 SDK、endpoint 存在时建 SDK、采样率非法回退、`/v1/traces` 只补一次）；此前 `AskControllerTest.sse_timeout_interrupts_the_background_worker`（超时取消 `FutureTask` 并中断工作线程）；此前的 `KlineAdapterTest`（腾讯优先、东财 qfq 兜底、当日缓存、收盘后刷新、全挂回退旧缓存）、`StockChartControllerTest`（days 钳位、404/502）、`DatacenterSortQueryTest`（sortTypes/sortColumns 顺序回归）、`WebSearchToolTest`、`WebSearchAdapterTest` 仍在。另有 `ToolCallCacheTest`（LRU/TTL）、`ToolMetricsTest`、`MetricsControllerTest`、`QuestionBankTest`、`VersionStampTest`、`AnswerJudgeTest`、`EvalHistoryTest`。测试数为执行数，参数化用例会展开，与 `@Test` 注解计数不完全一致。
+最近一次完整结果（2026-11-01 接入 OpenTelemetry 后）：`./mvnw verify` 通过，**core 130 / data 134 / app 81**；`spotless:check` 退出 0。交易分支整分支评审修复后（2026-11-07）：**core 191 / data 146 / app 106**；经验文档功能合入后：**core 204 / data 146 / app 107**；参数化筛选合入后（2026-11-09，HEAD）：**core 226 / data 175 / app 107**。当前本地工作区另有未提交的 `AgentEngine`/`AgentEngineTest` 改动（会话级引用注册表，`AgentEngineTest` 新增 3 个用例：续聊引用、注册表跨压缩/重启、旧会话从历史恢复），因此本地 `./mvnw verify` 显示 **core 229 / data 175 / app 107**；这 3 个用例不属于参数化筛选特性，不计入提交基线。最近一次 `spotless:check` 退出 0。新增覆盖：`StockScreenTest`（18，AND 过滤/缺值/boards/多级排序）、`ScreenStocksToolTest`（4）、`ScreenMarketSourceTest`（8）、`ScreenFinanceSourceTest`（7）、`ScreenSnapshotAdapterTest`（4）、`ScreenSnapshotStoreTest`（5）、`ScreenDataSyncTest`（5）；`ToolSchemasTest` 改为 39 条，`TradingWiringTest` 改为聊天 34 / 交易 38。此前覆盖：`TracingConfigTest`（endpoint 为空/SDK 关闭时不建 SDK、endpoint 存在时建 SDK、采样率非法回退、`/v1/traces` 只补一次）；此前 `AskControllerTest.sse_timeout_interrupts_the_background_worker`（超时取消 `FutureTask` 并中断工作线程）；此前的 `KlineAdapterTest`（腾讯优先、东财 qfq 兜底、当日缓存、收盘后刷新、全挂回退旧缓存）、`StockChartControllerTest`（days 钳位、404/502）、`DatacenterSortQueryTest`（sortTypes/sortColumns 顺序回归）、`WebSearchToolTest`、`WebSearchAdapterTest` 仍在。另有 `ToolCallCacheTest`（LRU/TTL）、`ToolMetricsTest`、`MetricsControllerTest`、`QuestionBankTest`、`VersionStampTest`、`AnswerJudgeTest`、`EvalHistoryTest`。测试数为执行数，参数化用例会展开，与 `@Test` 注解计数不完全一致。
 
 ## 2. 测试分层
 
@@ -28,11 +28,11 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 
 ## 3. 测试清单
 
-### core（33 类 + 2 个测试支持类，229 个用例）
+### core（33 类 + 2 个测试支持类，226 个用例）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
-| `agent/AgentEngineTest` | 19 | 流式顺序、大盘无默认公司、运行记录落盘、skill 加载、引用清洗、会话复用、缓存/不缓存、未知工具、轮次用尽、工具异常、参数校验失败 trace、失败运行记录（含失败前思考）、续聊引用、注册表跨压缩/重启、旧会话从历史恢复 |
+| `agent/AgentEngineTest` | 16 | 流式顺序、大盘无默认公司、运行记录落盘、skill 加载、引用清洗、会话复用、缓存/不缓存、未知工具、轮次用尽、工具异常、参数校验失败 trace、失败运行记录（含失败前思考） |
 | `agent/AgentPropertiesTest` | 2 | 聊天默认压缩 80k、交易引擎可配 120k |
 | `agent/ToolCallCacheTest` | 7 | 会话隔离、key 规范化、cached 标记、清理范围、每会话 LRU 容量、会话数上限、TTL 过期 |
 | `citation/CitationValidatorTest` | 16 | 已知/未知/重复 id、无引用数字、嵌套、裁剪、大小写、Unicode 数字、null |

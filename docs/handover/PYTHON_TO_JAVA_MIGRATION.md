@@ -21,7 +21,7 @@
 | `assistant/store.py` | 会话/消息 SQLite | `ConversationRepositoryImpl` + `ConversationMapper`/`MessageMapper` + `V1` | MyBatis-Plus + JdbcTemplate | 已实现 | `ConversationRepositoryImpl.java`、`V1__conversation.sql` |
 | `assistant/tools.py` 33 个 schema | 工具 schema 与分发 | `ToolSchemas`（导出 JSON）+ `ToolRegistry` + 34 个聊天 `*Tool` 类（含 Java 新增 `WebSearchTool`、`ScreenStocksTool`） | schema 由 Python 生成，Java 只实现执行；`web_search`、`screen_stocks` 与 4 个交易工具为 Java 独有，schema 手工追加 | 已实现（34 注册 + 框架 `load_skill_through_path`） | `core/src/main/resources/tool-schemas.json`、`AssistantConfig.java:104-174` |
 | `assistant/tools.py` 结果整形 | `ToolResult` 结构 | `core.domain.ToolResult` + 各 Tool 类 | 重写，JSON 形状对拍 | 已实现 | `ToolResult.java`、`ToolResultTest` |
-| `assistant/skills.py`（15 个 Python 常量） | skill 判据正文 | `skills/<name>/SKILL.md`（15 个）+ `FileSystemSkillRepository` | 改为 Markdown 目录 | 已实现（正文逐字一致，`business_model` 无快照用例） | `SkillContentTest`、`README.md:97-98` |
+| `assistant/skills.py`（15 个 Python 常量） | skill 判据正文 | `skills/<name>/SKILL.md`（15 个）+ `FileSystemSkillRepository` | 改为 Markdown 目录 | 已实现（15 个 skill 中 13 个正文与 Python 快照逐字一致；`stock_screening` 已跟踪 Java 独有的 `screen_stocks` 用法，不再与 Python 逐字一致；`business_model` 无快照用例） | `SkillContentTest`、`README.md:133-134` |
 | `assistant/prompts.py` | 系统提示词 | `core/src/main/resources/prompts/system.md` | 抄写并改工具名 | 已实现 | `system.md`、`AgentEngine.java:72` |
 | `assistant/research_memory.py` 规则 | 校验/编号/枚举 | `core.research.MemoryRules` | 重写 | 已实现 | `MemoryRules.java:17-35` |
 | `assistant/research_memory.py` 存储 | 6 表档案 | `data.adapter.memory.ResearchMemoryStore` + `V10` | JdbcTemplate | 已实现 | `ResearchMemoryStore.java`、`V10__research_memory.sql` |
