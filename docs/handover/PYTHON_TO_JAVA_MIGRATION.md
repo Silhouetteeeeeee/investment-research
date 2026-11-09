@@ -19,7 +19,7 @@
 | `agent.py` 运行记录 | 时间线 JSON | `core.run.RunRecorder` + `RunRecord`/`RunSummary` | 重写，字段部分缺失 | **部分实现** | `RunRecorder.java:41-58` |
 | `assistant/runlog.py` | 运行文件读写、id 校验、保留 200 份 | `core.run.FileRunStore` | 重写（原子写、按 mtime 剪枝） | 已实现 | `FileRunStore.java` |
 | `assistant/store.py` | 会话/消息 SQLite | `ConversationRepositoryImpl` + `ConversationMapper`/`MessageMapper` + `V1` | MyBatis-Plus + JdbcTemplate | 已实现 | `ConversationRepositoryImpl.java`、`V1__conversation.sql` |
-| `assistant/tools.py` 33 个 schema | 工具 schema 与分发 | `ToolSchemas`（导出 JSON）+ `ToolRegistry` + 32 个 `*Tool` 类（另加 Java 新增 `WebSearchTool`） | schema 由 Python 生成，Java 只实现执行；`web_search` 为 Java 独有，schema 手工追加 | 已实现（33 注册 + 框架 `load_skill_through_path`） | `core/src/main/resources/tool-schemas.json`、`AssistantConfig.java:98-166` |
+| `assistant/tools.py` 33 个 schema | 工具 schema 与分发 | `ToolSchemas`（导出 JSON）+ `ToolRegistry` + 34 个聊天 `*Tool` 类（含 Java 新增 `WebSearchTool`、`ScreenStocksTool`） | schema 由 Python 生成，Java 只实现执行；`web_search`、`screen_stocks` 与 4 个交易工具为 Java 独有，schema 手工追加 | 已实现（34 注册 + 框架 `load_skill_through_path`） | `core/src/main/resources/tool-schemas.json`、`AssistantConfig.java:104-174` |
 | `assistant/tools.py` 结果整形 | `ToolResult` 结构 | `core.domain.ToolResult` + 各 Tool 类 | 重写，JSON 形状对拍 | 已实现 | `ToolResult.java`、`ToolResultTest` |
 | `assistant/skills.py`（15 个 Python 常量） | skill 判据正文 | `skills/<name>/SKILL.md`（15 个）+ `FileSystemSkillRepository` | 改为 Markdown 目录 | 已实现（正文逐字一致，`business_model` 无快照用例） | `SkillContentTest`、`README.md:97-98` |
 | `assistant/prompts.py` | 系统提示词 | `core/src/main/resources/prompts/system.md` | 抄写并改工具名 | 已实现 | `system.md`、`AgentEngine.java:72` |
@@ -85,7 +85,7 @@ Python 有四个 SQLite：
 
 | 差异 | Python | Java | 判断 |
 | --- | --- | --- | --- |
-| 上下文压缩 | 55k 软阈值摘要 + 80k 硬阈值裁剪 | 只有 `triggerTokens`（聊天 80_000、交易 120_000） | 有意简化，README 已记 |
+| 上下文压缩 | 55k 软阈值摘要 + 80k 硬阈值裁剪；裁剪后的 tool 消息保留 `sources` id，续聊靠历史重建注册表 | 只有 `triggerTokens`（聊天 80_000、交易 120_000）；框架压缩会连 `sources` 一起摘要掉，改由会话级 `sources.json` + 历史扫描保底 | 设计不同，引用解析已等价 |
 | 运行记录字段 | 含 `stream`、`message_count`、`input_chars`、`system_share`、`tool_share`、`system_prompt_hash`、`tools_hash` | 缺失；`prompts`/`skills`/`calls` 多为空数组 | 已知差异 |
 | token 用量 | 有 usage 用真实值，否则估算 | 同思路，`usage_source` 标注 | 一致 |
 | 公司概况缓存 TTL | 按来源规则 | 30 天（`CompanyProfileAdapter`） | 待确认是否有意 |
@@ -93,7 +93,7 @@ Python 有四个 SQLite：
 | 自选股 / watchlist | `db_service.py` 有 | 无 | 非目标 |
 | skill 路由审计 | `audit.py` 检查是否加载 skill | 只有引用校验 | 待确认是否有意省略 |
 | 缺模型 key 的行为 | 可能仍建会话 | 不建会话、不落历史，只回 error 事件 | 有意（README 已记） |
-| 工具数 | 33 个 schema（含 `load_skill`） | 33 个 Java 工具 + 框架 `load_skill_through_path`；其中 `web_search` 为 Java 新增 | Python 的 32 个等价，另多一个联网搜索 |
+| 工具数 | 33 个 schema（含 `load_skill`） | 39 条 schema；聊天 34 个工具 + 框架 `load_skill_through_path`，其中 `web_search`、`screen_stocks` 与 4 个交易工具为 Java 新增 | Python 的 32 个等价，另多联网搜索与参数化筛选 |
 
 ## 4. Java 独有（Python 无对应物）
 

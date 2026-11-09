@@ -12,7 +12,7 @@ Python 仓库**保持不动**，作为金标准对照基准（含 `data/stock.db
 
 **在范围内**
 
-- 33 个研究工具（前 32 个注册顺序与 Python `assistant.tools.schemas()` 一致，第 33 个 `web_search` 为 Java 新增，见 `README.md:85-95`）。
+- 34 个聊天工具（Python 的 32 个保持相对顺序，Java 新增的 `screen_stocks` 插在 `screen_candidates` 之后，`web_search` 追加末尾；交易 Agent 另有 4 个交易工具，见 `README.md`）。
 - 15 个 skill（`skills/<name>/SKILL.md`）。
 - AgentScope-Java `HarnessAgent` 装配、文件系统 skill、上下文压缩、会话状态。
 - `[[source-id]]` 引用协议与 `issues` 校验。
