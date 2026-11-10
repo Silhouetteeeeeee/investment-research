@@ -158,11 +158,12 @@ interface ResearchTool {
 }
 ```
 
-- schema 单一来源：`core/src/main/resources/tool-schemas.json`，由 `tools/golden/gen_golden.py` 从 Python `assistant.tools.schemas()` 生成，**禁止手改**。例外是 Python 侧不存在的 Java 新工具：`web_search`（第 34 条）与 4 个交易工具（第 35–38 条），只能手工追加，`ToolSchemasTest` 里有注明。
-- 前 32 个的注册顺序与 Python 完全一致，由 `ToolSchemaParityTest` 校验：`resolve_company`、`get_company_profile`、`get_finance`、`get_financial_history`、`get_segments`、`get_management`、`get_shareholders`、`get_peers`、`get_dividends`、`get_insider_trades`、`get_buybacks`、`get_lockup_expiries`、`get_pledges`、`get_earnings_forecasts`、`get_institutional_research`、`get_research_notes`、`get_analyst_views`、`get_announcements`、`get_valuation`、`calc_valuation`、`get_market_overview`、`get_news_events`、`get_sector_rotation`、`screen_candidates`、`build_strategy_plan`、`save_daily_judgment`、`review_research_reports`、`list_research_memory`、`read_research_memory`、`append_research_record`、`update_research_record`、`record_conclusion_change`（32 个）。第 33 个是 Java 新增的 `web_search`，追加在末尾。
+- schema 单一来源：`core/src/main/resources/tool-schemas.json`，由 `tools/golden/gen_golden.py` 从 Python `assistant.tools.schemas()` 生成，**禁止手改**。例外是 Python 侧不存在的 Java 新工具：`web_search`（第 34 条）、4 个交易工具（第 35–38 条）与 `screen_stocks`（第 39 条），只能手工追加，`ToolSchemasTest` 里有注明。
+- Python 的 32 个工具保持原有相对顺序：`resolve_company`、`get_company_profile`、`get_finance`、`get_financial_history`、`get_segments`、`get_management`、`get_shareholders`、`get_peers`、`get_dividends`、`get_insider_trades`、`get_buybacks`、`get_lockup_expiries`、`get_pledges`、`get_earnings_forecasts`、`get_institutional_research`、`get_research_notes`、`get_analyst_views`、`get_announcements`、`get_valuation`、`calc_valuation`、`get_market_overview`、`get_news_events`、`get_sector_rotation`、`screen_candidates`、`build_strategy_plan`、`save_daily_judgment`、`review_research_reports`、`list_research_memory`、`read_research_memory`、`append_research_record`、`update_research_record`、`record_conclusion_change`（32 个）。Java 新增的 `screen_stocks` 注册在 `screen_candidates` 之后，`web_search` 追加在末尾；`ToolSchemaParityTest` 只按名称逐字段校验这 32 个，不要求注册表与 Python 列表等长。
 - `load_skill` 只是 `tool-schemas.json` 里的 schema，没有 Java 执行类；实际执行由 AgentScope 的 `SkillLoadTool` 提供，模型侧名字是 `load_skill_through_path`（`AgentEngine` 的 `UNCACHED_TOOLS` 仍按 Python 名 `load_skill` 屏蔽缓存）。
 - `web_search`：`query` 必填、`count` 默认 5 钳到 1..10；百度千帆优先（`BAIDU_API_KEY`），任何失败回落 DeepSeek Search（`DEEPSEEK_API_KEY`）。结果归一成 `{title,url,snippet,content,date,site}`，每条生成 `web:<query-hash>:<n>` 的可引用 source；`content` 截断到 1000 字。`web_search` 在 `UNCACHED_TOOLS` 里。前端靠 source id 的 `web:` 前缀把这类引用标成「网页」（来源列表、悬停卡、来源详情侧栏），点正文角标直接新标签打开原文；改前缀会丢标记和跳转。
-- 交易工具（Python 侧没有，schema 手写追加在 `tool-schemas.json` 末尾）：`get_trading_state`（读当日账户/计划/成交/复盘，有 `date` 参数）、`save_trade_plan`（`trade_date`、`phase`=pre_market/midday、`notes`、`items[]`，BUY 必须 `stop_loss < trigger_price < take_profit`）、`save_trading_journal`（`phase`、`summary`、`lessons`、`changes`）、`save_trading_experience`（`content` 全文，≤20000 字符，只在收盘阶段可用，整篇覆盖写 `var/trading/experience.md`）。只进 `tradingToolRegistry`（聊天 33 + 4），聊天的 `toolRegistry` 不含它们。
+- 交易工具（Python 侧没有，schema 手写追加在 `tool-schemas.json` 末尾）：`get_trading_state`（读当日账户/计划/成交/复盘，有 `date` 参数）、`save_trade_plan`（`trade_date`、`phase`=pre_market/midday、`notes`、`items[]`，BUY 必须 `stop_loss < trigger_price < take_profit`）、`save_trading_journal`（`phase`、`summary`、`lessons`、`changes`）、`save_trading_experience`（`content` 全文，≤20000 字符，只在收盘阶段可用，整篇覆盖写 `var/trading/experience.md`）。只进 `tradingToolRegistry`（聊天 34 + 4），聊天的 `toolRegistry` 不含它们。
+- `screen_stocks`（Python 侧没有，schema 手写第 39 条）：`filters[]`（≤10，全部 AND）、`sort[]`（≤3，`order` 缺省 `desc`，null 排最后、同 null 按下一键、全等按代码升序）、`limit`（1..50，默认 20）。`field` 支持 17 个筛选字段、16 个排序字段（`boards` 除外），`boards` 只支持 `in`；未知字段/操作符整次失败并列出合法值。不传 `filters` 时透传 `screen_candidates` 并标 `mode=quant`（limit 钳到 3..30）。行情来自每日快照，`as_of` 为上一交易日收盘；每只候选附 `quote:<code>:<trade_date>`，有财务时再附 `finance:<code>:<report_date>`。
 
 ### 3.3 参数与钳位
 
@@ -192,6 +193,7 @@ interface ResearchTool {
 | `get_news_events` | `limit` | 12，1..20 |
 | `get_sector_rotation` | `limit` | 8，3..20 |
 | `screen_candidates` | `limit`, `min_amount_yi` | 15，3..30；1.0，0.1..50 |
+| `screen_stocks` | `filters[]`、`sort[]`、`limit` | filters ≤10 条（AND）、sort ≤3 条（`order` 缺省 `desc`）、limit 20，1..50；filters 为空时 limit 钳到 3..30 并退回量化筛选 |
 | `build_strategy_plan` | `market_state`、`risk_level`、`risk_tolerance`、`position_pct`、`cash_pct`、`holdings` | — |
 | `save_daily_judgment` | `strategy*`（object） | — |
 | `review_research_reports` | `horizon`, `limit` | 5，1..20；20，1..60 |
@@ -221,7 +223,7 @@ interface ResearchTool {
 | `RunStore` | `write`、`read`、`deleteAll` | 运行原文 |
 | `CompanyProfilePort` / `FinancePort` / `FinancialHistoryPort` / `SegmentPort` / `PeerPort` / `ValuationPort` / `AnnouncementPort` | 各一个 `ToolResult xxx(String code, …)` | 阶段 1 数据 |
 | `ManagementPort` / `ShareholderPort` / `DividendPort` / `InsiderTradePort` / `BuybackPort` / `LockupPort` / `PledgePort` / `ForecastPort` / `ResearchPort` / `ResearchNotesPort` / `AnalystViewPort` | 同上 | 阶段 2 数据 |
-| `MarketPort` / `NewsPort` / `SectorPort` / `ScreenPort` / `StrategyPort` / `ReviewPort` / `ValuationCheckPort` | 大盘/新闻/板块/筛选/策略/复盘 | 阶段 3 数据 |
+| `MarketPort` / `NewsPort` / `SectorPort` / `ScreenPort` / `StockScreenPort` / `StrategyPort` / `ReviewPort` / `ValuationCheckPort` | 大盘/新闻/板块/筛选/参数化筛选/策略/复盘 | 阶段 3 数据 |
 | `ResearchMemoryPort` | `companies`、`company`、`detail`、`read`、`append`、`update`、`change` | 研究档案 |
 | `SearchPort` | `search(query, count)` | 联网搜索：百度优先、DeepSeek 回落 |
 

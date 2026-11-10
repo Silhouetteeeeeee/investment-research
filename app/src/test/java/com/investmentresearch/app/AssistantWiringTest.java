@@ -111,6 +111,7 @@ class AssistantWiringTest {
                         "get_news_events",
                         "get_sector_rotation",
                         "screen_candidates",
+                        "screen_stocks",
                         "build_strategy_plan",
                         "save_daily_judgment",
                         "review_research_reports",

@@ -12,7 +12,7 @@ Python 仓库**保持不动**，作为金标准对照基准（含 `data/stock.db
 
 **在范围内**
 
-- 33 个研究工具（前 32 个注册顺序与 Python `assistant.tools.schemas()` 一致，第 33 个 `web_search` 为 Java 新增，见 `README.md:85-95`）。
+- 34 个聊天工具（Python 的 32 个保持相对顺序，Java 新增的 `screen_stocks` 插在 `screen_candidates` 之后，`web_search` 追加末尾；交易 Agent 另有 4 个交易工具，见 `README.md`）。
 - 15 个 skill（`skills/<name>/SKILL.md`）。
 - AgentScope-Java `HarnessAgent` 装配、文件系统 skill、上下文压缩、会话状态。
 - `[[source-id]]` 引用协议与 `issues` 校验。
@@ -41,7 +41,7 @@ Python 仓库**保持不动**，作为金标准对照基准（含 `data/stock.db
 | 阶段 5 | 切换：云服务器部署、Python 版停服、保留金标准夹具 | **计划实现** | 未开始 |
 | 交易 Agent | 模拟交易：V13 九张表、4 个交易工具、阶段调度与交易日门禁、盘中轮询、长期经验文档、`/api/trading/*`、交易页 | **已实现** | 分支 `feat/trading-agent`；`TradingRulesTest`、`TradingExecutorTest`、`TradingSchedulerTest`、`TradingViewTest`、`TradingControllerTest` |
 
-当前分支 `feat/trading-agent`，HEAD 见 `git log`。`./mvnw verify` 现状：core 204 / data 146 / app 107 全绿（2026-11-07）。
+当前分支 `feat/trading-agent`，HEAD 见 `git log`。`./mvnw verify` 提交基线：core 226 / data 175 / app 107 全绿（2026-11-09）。（当前本地工作区因未提交的 `AgentEngine`/`AgentEngineTest` 改动（+3 个用例，不属于参数化筛选特性）显示 core 229。）
 
 ## 4. 技术栈
 
@@ -64,9 +64,9 @@ Python 仓库**保持不动**，作为金标准对照基准（含 `data/stock.db
 ```text
 investment-research/
 ├── pom.xml              父 POM：Java 21、依赖版本、Spotless、Surefire
-├── core/                ~107 个主类 / 8.3k 行：领域、端口、Agent 装配、工具、引用、运行记录、估值
-├── data/                ~87 个主类 / 17.7k 行：上游适配器、持久化、Flyway、定时同步
-├── app/                 ~12 个主类 / 1.1k 行：Spring Boot 入口、Controller、SSE、安全、配置
+├── core/                ~151 个主类 / 12.1k 行：领域、端口、Agent 装配、工具、引用、运行记录、估值
+├── data/                ~99 个主类 / 19.9k 行：上游适配器、持久化、Flyway、定时同步
+├── app/                 ~21 个主类 / 2.0k 行：Spring Boot 入口、Controller、SSE、安全、配置
 ├── skills/              15 个 <name>/SKILL.md
 ├── frontend/            静态页（app.js / index.html / styles.css / boot.js / assets）
 ├── tools/               fixtures/record.py（录上游响应）、golden/gen_golden.py（从 Python 生成金标准）

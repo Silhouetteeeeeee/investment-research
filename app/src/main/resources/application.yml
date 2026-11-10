@@ -24,6 +24,9 @@ app:
     # 非交易日不会运行；这里只是总开关
     enabled: ${APP_TRADING_ENABLED:true}
     poll-seconds: 10
+  screen:
+    # 关闭后每日同步与启动补跑都不抓上游，选股仍读上一份快照
+    sync-enabled: ${APP_SCREEN_SYNC_ENABLED:true}
 
 server:
   # SIGTERM 后停止接收新请求并等待进行中的请求（含 SSE）结束

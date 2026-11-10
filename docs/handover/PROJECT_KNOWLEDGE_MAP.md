@@ -97,7 +97,7 @@ TokenAuthFilter.doFilterInternal                     app/security/TokenAuthFilte
 
 **注册**
 
-1. `AssistantConfig.toolRegistry(...)` 接收 `CompanyDirectory` + 27 个数据端口 Bean（共 30 个端口中的这些），`new` 出 33 个工具，前 32 个按 Python 顺序放进 `List<ResearchTool>`，末尾追加 `web_search`。
+1. `AssistantConfig.toolRegistry(...)` 接收 `CompanyDirectory` + 28 个数据端口 Bean（共 34 个端口中的这些），`new` 出 34 个工具；Python 32 个保持相对顺序，Java 新增的 `screen_stocks` 插在 `screen_candidates` 之后，`web_search` 追加末尾。
 2. `new ToolRegistry(list)`：拒绝 null 与重名；`schemas()` 按注册顺序返回。
 3. `AgentEngine.buildAgent`：`Toolkit` 注册注册表工具 + AgentScope 的 `SkillLoadTool`；之后移除 harness 自带的异步工具，只留这两类。
 
@@ -111,7 +111,7 @@ TokenAuthFilter.doFilterInternal                     app/security/TokenAuthFilte
    - 否则返回工具结果（读 `ToolResult` 的 `toMessageJson()` 作为模型消息内容）。
 4. 结果回写：`RunState.record(...)` 记 sources/trace/raw/stage，`listener.tool(ToolEvent)` 发 SSE。
 
-**哪些工具不缓存**：`AgentEngine.UNCACHED_TOOLS` 里的 17 个（`load_skill`、`resolve_company`、`get_valuation`、`get_announcements`、`get_earnings_forecasts`、`get_market_overview`、`get_news_events`、`get_sector_rotation`、`screen_candidates`、`build_strategy_plan`、`save_daily_judgment`、`review_research_reports`、5 个 memory 工具）。
+**哪些工具不缓存**：`AgentEngine.UNCACHED_TOOLS` 里的 18 个（`load_skill`、`resolve_company`、`get_valuation`、`get_announcements`、`get_earnings_forecasts`、`get_market_overview`、`get_news_events`、`get_sector_rotation`、`screen_candidates`、`build_strategy_plan`、`save_daily_judgment`、`review_research_reports`、5 个 memory 工具、`web_search`）。
 
 ## Q8. 上下文如何管理？
 

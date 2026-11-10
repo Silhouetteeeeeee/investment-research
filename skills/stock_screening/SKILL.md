@@ -12,6 +12,22 @@ description: 先用程序做量化筛选，再用基本面与新闻复核，最�
 - 每只股票的 score、reasons、risks：score 是量价综合分，不含基本面。
 - valuation：最终名单会逐只补最新 PE/PB，直接引用并带上 as_of；为 null 时写“需逐只取估值”，不能编。
 
+基本面条件筛选用 `screen_stocks`：问题直接要求 PE/PB、ROE、毛利率、增速、现金流质量、市值或板块时，不要先跑 `screen_candidates` 再逐只查财务。只传与问题相关的条件，没传的条件不参与；条件之间是 AND，缺数据的股票按不满足处理。结果只是满足条件的名单，排序不等于优劣，也不是买入信号；行情与估值是上一交易日收盘，回答里要带 `as_of`，需要最新价时另查。不传 `filters` 时工具会退回量化筛选（`mode=quant`）。
+
+示例一（低估值 + 高 ROE，按 ROE 降序）：
+
+```json
+{"filters": [{"field": "pe", "op": "<=", "value": 15}, {"field": "roe", "op": ">=", "value": 12}], "sort": [{"field": "roe", "order": "desc"}], "limit": 20}
+```
+
+示例二（经营现金流连续 3 年为正 + 营收与净利增长）：`ocf_positive_years` 表示最近 3 个年度里经营现金流为正的年数，已知年度数不足时按不满足处理：
+
+```json
+{"filters": [{"field": "ocf_positive_years", "op": ">=", "value": 3}, {"field": "revenue_growth", "op": ">=", "value": 15}, {"field": "profit_growth", "op": ">=", "value": 15}], "sort": [{"field": "profit_growth", "order": "desc"}], "limit": 20}
+```
+
+筛选模式下每只候选都带 `quote:` / `finance:` 来源，引用时原样使用；财务指标按 `report_date` 引用。筛完仍按第二步复核，不能把名单直接当结论。
+
 第二步：基本面复核。从候选里挑 3 到 5 只继续查，不要对十几只逐一展开（上下文和接口成本都不允许）。每只至少调用：
 - get_company_profile：确认行业与主营业务，避免把不同生意混在一起比较。
 - get_financial_history：收入、利润、现金流、ROE 的方向，至少看 3 年。
@@ -42,7 +58,7 @@ description: 先用程序做量化筛选，再用基本面与新闻复核，最�
 6. 排序与理由：相对顺序，不写“买入”。
 结尾写“以上是筛选与复核过程，不构成投资建议”。
 
-取数：screen_candidates 一次；基本面用 get_company_profile、get_financial_history、get_valuation、get_announcements、get_earnings_forecasts。数据缺失写「资料不足」，不要用记忆或行业平均值补位。
+取数：量化筛选用 screen_candidates 一次；基本面条件筛选用 screen_stocks 一次。基本面复核用 get_company_profile、get_financial_history、get_valuation、get_announcements、get_earnings_forecasts。数据缺失写「资料不足」，不要用记忆或行业平均值补位。
 
 禁止：
 - 把量化分当成买入信号或收益预测。

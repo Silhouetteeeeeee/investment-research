@@ -12,7 +12,7 @@ export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10    # 本机已有的 JDK 21
 
 Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8` 再读。
 
-最近一次完整结果（2026-11-09 会话问题修复后）：`./mvnw verify` 通过，**core 229 / data 152 / app 107**；`spotless:check` 退出 0。此前：OpenTelemetry 接入后（2026-11-01）**core 130 / data 134 / app 81**；交易分支整分支评审修复后（2026-11-07）**core 191 / data 146 / app 106**；经验文档功能合入后 **core 204 / data 146 / app 107**；会话级引用注册表修复后（2026-11-09）**core 207 / data 146 / app 107**。新增覆盖：`UpstreamClientTest.decompresses_gzip_response`（东财无视请求头直接 gzip）；此前 `TracingConfigTest`（endpoint 为空/SDK 关闭时不建 SDK、endpoint 存在时建 SDK、采样率非法回退、`/v1/traces` 只补一次）；`AskControllerTest.sse_timeout_interrupts_the_background_worker`（超时取消 `FutureTask` 并中断工作线程）；`KlineAdapterTest`（腾讯优先、东财 qfq 兜底、当日缓存、收盘后刷新、全挂回退旧缓存）、`StockChartControllerTest`（days 钳位、404/502）、`DatacenterSortQueryTest`（sortTypes/sortColumns 顺序回归）、`WebSearchToolTest`、`WebSearchAdapterTest`；以及 `ToolCallCacheTest`（LRU/TTL）、`ToolMetricsTest`、`MetricsControllerTest`、`QuestionBankTest`、`VersionStampTest`、`AnswerJudgeTest`、`EvalHistoryTest`。测试数为执行数，参数化用例会展开，与 `@Test` 注解计数不完全一致。跑 app 测试需 `APP_SKILLS_DIR=../skills`（Maven 的 surefire 工作目录是 `app/`），否则 Spring 上下文会因找不到 `app/skills` 而起不来。
+最近一次完整结果（2026-11-01 接入 OpenTelemetry 后）：`./mvnw verify` 通过，**core 130 / data 134 / app 81**；`spotless:check` 退出 0。交易分支整分支评审修复后（2026-11-07）：**core 191 / data 146 / app 106**；经验文档功能合入后：**core 204 / data 146 / app 107**；参数化筛选合入后（2026-11-09，HEAD）：**core 226 / data 175 / app 107**。当前本地工作区另有未提交的 `AgentEngine`/`AgentEngineTest` 改动（会话级引用注册表，`AgentEngineTest` 新增 3 个用例：续聊引用、注册表跨压缩/重启、旧会话从历史恢复），因此本地 `./mvnw verify` 显示 **core 229 / data 175 / app 107**；这 3 个用例不属于参数化筛选特性，不计入提交基线。最近一次 `spotless:check` 退出 0。新增覆盖：`StockScreenTest`（18，AND 过滤/缺值/boards/多级排序）、`ScreenStocksToolTest`（4）、`ScreenMarketSourceTest`（8）、`ScreenFinanceSourceTest`（7）、`ScreenSnapshotAdapterTest`（4）、`ScreenSnapshotStoreTest`（5）、`ScreenDataSyncTest`（5）；`ToolSchemasTest` 改为 39 条，`TradingWiringTest` 改为聊天 34 / 交易 38。此前覆盖：`TracingConfigTest`（endpoint 为空/SDK 关闭时不建 SDK、endpoint 存在时建 SDK、采样率非法回退、`/v1/traces` 只补一次）；此前 `AskControllerTest.sse_timeout_interrupts_the_background_worker`（超时取消 `FutureTask` 并中断工作线程）；此前的 `KlineAdapterTest`（腾讯优先、东财 qfq 兜底、当日缓存、收盘后刷新、全挂回退旧缓存）、`StockChartControllerTest`（days 钳位、404/502）、`DatacenterSortQueryTest`（sortTypes/sortColumns 顺序回归）、`WebSearchToolTest`、`WebSearchAdapterTest` 仍在。另有 `ToolCallCacheTest`（LRU/TTL）、`ToolMetricsTest`、`MetricsControllerTest`、`QuestionBankTest`、`VersionStampTest`、`AnswerJudgeTest`、`EvalHistoryTest`。测试数为执行数，参数化用例会展开，与 `@Test` 注解计数不完全一致。
 
 ## 2. 测试分层
 
@@ -28,7 +28,7 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 
 ## 3. 测试清单
 
-### core（33 类 + 1 个假模型，229 个用例）
+### core（33 类 + 2 个测试支持类，226 个用例）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -39,18 +39,19 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `domain/ToolResultTest` | 6 | 字段省略、cached note、失败形状、Python 数值/字符串表示、工具消息金标准 |
 | `research/ResearchScoringTest` | 3 | 筛选/策略/复盘金标准 |
 | `research/SectorRotationParityTest` | 1 | 板块统计/打分/驱动因素金标准 |
+| `research/StockScreenTest` | 18 | AND 过滤、缺值不满足、`boards in`、6 位代码板块映射、多级排序、null 排最后、代码兜底、limit 截断、空 filters 走量化、非法字段/操作符报错文案 |
 | `run/FileRunStoreTest` | 4 | 原子写读、非法 id、保留 200 份、批量删除 |
-| `run/RunRecorderTest` | 7 | 阶段顺序、强制作答、错误保留、usage 来源、收尾字段、工具 stage、null ttft |
+| `run/RunRecorderTest` | 8 | 阶段顺序、强制作答、错误保留、usage 来源、收尾字段、工具 stage、null ttft |
 | `service/AskServiceTest` | 13 | 事件顺序、换公司、只警告、大盘会话、失败落库/运行、空消息、断连仍落库、用量、标题截断、大盘不动原会话、运行写失败 |
 | `service/CompanyResolverTest` | 7 | 代码形式、精确名、默认公司、空输入、候选、未找到、错误前缀 |
 | `service/ContextMeterTest` | 8 | 环形状/固定成本、估算、消息+草稿、raw 内容、无 content 的 map、阈值、比例钳位、负草稿 |
 | `service/QuestionRouterTest` | 11 | 代码/名称优先级、同位置择长、大盘 vs 公司、指代保留、切换、不重复切换、纯文本保留 |
 | `tool/ToolMetricsTest` | 5 | 空快照、计数与近秩百分位、仅用最近样本、负耗时钳零、按工具名排序 |
-| `tool/ToolRegistryTest` | 18 | schema 顺序、未知工具、默认公司/显式公司/解析失败、端口异常、非字符串 company、null 参数、重复/null 工具、参数钳位、执行统计（含失败） |
-| `tool/ToolSchemaParityTest` | 2 | 与 Python schema 逐字段一致；注册顺序一致 |
-| `tool/ToolSchemasTest` | 2 | 38 条 schema 可加载（含 4 个交易工具）；未知名称抛错 |
+| `tool/ToolRegistryTest` | 19 | schema 顺序、未知工具、默认公司/显式公司/解析失败、端口异常、非字符串 company、null 参数、重复/null 工具、参数钳位、执行统计（含失败） |
+| `tool/ToolSchemaParityTest` | 2 | 与 Python schema 逐字段一致；Python 32 个注册顺序一致 |
+| `tool/ToolSchemasTest` | 2 | 39 条 schema 可加载（含 4 个交易工具与 `screen_stocks`）；未知名称抛错 |
+| `tool/ScreenStocksToolTest` | 4 | 空 filters 透传量化并标 `mode=quant`、参数钳位、格式错误、schema 注册 |
 | `tool/WebSearchToolTest` | 3 | 空 query 拒绝、去空白、count 钳到 1..10 |
-| `adapter/search/WebSearchAdapterTest` | 5 | 百度成功、429 回落 DeepSeek、无百度 key 直连 DS、两家都失败、无 key 报错 |
 | `valuation/ValuationMathTest` | 3 | 非法增长/ROIC、Decimal 算术参照 |
 | `trading/TradingRulesTest` | 7 | 佣金/印花税/整手、T+1、限价与止损止盈触发、成本与已实现盈亏、权益/当日盈亏 |
 | `trading/MarketSessionTest` | 1 | 连续竞价时段与补跑窗口 |
@@ -65,9 +66,9 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `tool/SaveTradingJournalToolTest` | 3 | 阶段必填、正文落库、缺阶段拒绝 |
 | `tool/SaveTradingExperienceToolTest` | 3 | 仅收盘阶段可用、成功写入并返回字节与更新时间、空/超长失败 |
 
-`ScriptedModel`（无 `@Test`）是测试用假模型：按脚本返回文本/工具调用，并记录收到的消息，供 Agent 循环类测试使用。
+`ScriptedModel`（无 `@Test`）是测试用假模型：按脚本返回文本/工具调用，并记录收到的消息，供 Agent 循环类测试使用；`TradingToolTestSupport` 是交易工具测试的共用请求构造。
 
-### data（34 类，152 个执行用例）
+### data（38 类，175 个执行用例）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -80,7 +81,7 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `eastmoney/{AnalystView,Buyback,Forecast,InsiderTrade,Lockup,Management,Pledge,Research,ResearchNotes,Shareholder}AdapterTest` | 各 1（10 个类） | 各自 golden 回放 |
 | `eastmoney/CalcValuationGoldenTest` | 1 | 三种 mode 对 golden |
 | `f10/CompanyProfileAdapterTest` | 5 | 5 个 golden、HTML/空失败、null 字段替换、30 天过期、迁移列一致性 |
-| `f10/SegmentAdapterTest` | 8 | 5/3 年 golden、历史顺序、HTML 失败、落后口径 24h、回滚、行业回退、仅地区缓存、报告期截止日参数化 |
+| `f10/SegmentAdapterTest` | 16 | 5/3 年 golden、历史顺序、HTML 失败、落后口径 24h、回滚、行业回退、仅地区缓存、报告期截止日参数化 |
 | `finance/FinanceAdapterTest` | 10 | 5 个 golden、短趋势窗口、披露触发刷新、空表 30 分钟重试、迁移一致性、部分缺表、HTML 失败、幂等、回滚、指标一致性 |
 | `finance/FinancialHistoryAdapterTest` | 1 | 默认与 5 年 golden |
 | `market/KlineAdapterTest` | 4 | 腾讯 `qfqday` 优先并落库、同日二次读取零请求、东财 `fqt=1` 兜底、15:00 后刷新、两家全挂返回旧缓存 |
@@ -92,6 +93,12 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `persistence/ResearchCacheStoreTest` | 3 | 只按 code 的往返/覆盖、带 key 表、notes key |
 | `persistence/TradingRepositoryImplTest` | 8 | 账户/持仓/计划项往返、条件 claim 只成交一次、过期委托、阶段 upsert 与启动清理、tick/权益快照、新建库 schema |
 | `market/SinaStockQuoteAdapterTest` | 4 | 33 字段解析、停牌/缺字段、批量代码、上游失败 |
+| `adapter/search/WebSearchAdapterTest` | 5 | 百度成功、429 回落 DeepSeek、无百度 key 直连 DS、两家都失败、无 key 报错 |
+| `eastmoney/ScreenMarketSourceTest` | 8 | 分页直到 total、金额/市值换算、`f124` 换算 `trade_date`、`"-"` 转 null、分页中途失败抛错 |
+| `eastmoney/ScreenFinanceSourceTest` | 7 | 报告期选择（4 季 + 4 年报去重）、分页、只留 A 股、同代码取最新 `UPDATE_DATE`、缺列解析 |
+| `eastmoney/ScreenSnapshotAdapterTest` | 4 | 空行情表失败提示、只有行情时可查、需要财务且财务为空时失败、`as_of` 与 sources |
+| `persistence/ScreenSnapshotStoreTest` | 5 | 行情整表替换删除旧代码、财务按 `(code, report_date)` upsert、`latestTradeDate/latestFetchedAt` |
+| `sync/ScreenDataSyncTest` | 5 | 一次同步写两表、行情失败不动库、单期财务失败继续、启动补跑 >3 天、`sync-enabled=false` 不打上游 |
 | `upstream/RecordedFixtureTest` | 2 | 118 个录制映射可回放解码；56 页股票列表覆盖全 A 股 |
 | `upstream/UpstreamClientTest` | 7 | 字符集、500 重试、404 不重试、查询串/头脱敏、信号量不死锁、UTF-8 默认 |
 
@@ -123,7 +130,7 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `ModuleBoundaryTest` | 4 个 `@ArchTest` | `core` 不依赖 data/app、`data` 不依赖 app、`core` 无 Web/MyBatis/JDBC、AgentScope 限于 `core.agent` |
 | `api/TradingControllerTest` | 7 | state/dates/equity JSON、未知阶段 404、复盘归档默认/指定条数、经验文档正文与更新时间、SSE 首帧心跳 |
 | `trading/TradingSchedulerTest` | 15 | 非交易日不跑、09:45 未确认标休市、未确认时每个窗口重探、盘前失败只重试一次且按天重置、盘中时段与门禁、报价失败退避、启动补跑（含失败后补跑）、阶段不重叠、收盘先作废再复盘、启动清理 RUNNING |
-| `TradingWiringTest` | 4 | 聊天 33 / 交易 37 个工具、交易引擎使用 `trading.md`、交易时钟固定 Asia/Shanghai、调度/视图/广播 bean 齐全且默认配置正确 |
+| `TradingWiringTest` | 4 | 聊天 34 / 交易 38 个工具、交易引擎使用 `trading.md`、交易时钟固定 Asia/Shanghai、调度/视图/广播 bean 齐全且默认配置正确 |
 
 ## 4. 夹具与金标准
 
@@ -134,10 +141,10 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `core/src/test/resources/golden/tools/*.json` | 99 个工具输出黄金（`<tool>__<code>__<args-hash>.json`） | `tools/golden/gen_golden.py` |
 | `core/src/test/resources/golden/rows/*.json` | 102 个数据库行黄金 | 同上 |
 | `core/src/test/resources/golden/{tool-messages,screening,strategy,review,sector_rotation,market_state,news_events}.json` | 结构/场景金标准 | 同上 |
-| `core/src/main/resources/tool-schemas.json` | 38 条工具 schema（`web_search` 与 4 个交易工具手工追加） | 同上（**生成物，不改手写**；Java 独有工具除外） |
+| `core/src/main/resources/tool-schemas.json` | 39 条工具 schema（`web_search`、4 个交易工具与 `screen_stocks` 手工追加） | 同上（**生成物，不改手写**；Java 独有工具除外） |
 | `core/src/test/resources/fixtures/stock-snapshot.db` | 冻结行情/财报库（5 家公司） | 同上 |
 | `core/src/test/resources/fixtures/research-memory.db` | 旧研究档案样本 | 从 Python 库复制 |
-| `core/src/test/resources/skills-python/*.md` | 14 个 Python skill 原文（`business_model` 无快照） | 从 `assistant/skills.py` 导出 |
+| `core/src/test/resources/skills-python/*.md` | 14 个 skill 快照（`business_model` 无快照）；`stock_screening.md` 额外包含 Java 独有的 `screen_stocks` 用法，其余与 Python 原文逐字一致 | 从 `assistant/skills.py` 导出 |
 | `data/src/test/resources/wiremock/{eastmoney,market,sina}` | 82 / 21 / 15 个映射 | `tools/fixtures/record.py` |
 
 生成脚本需要 Python 仓在 `D:/Programming/PythonProject`（可用 `--repo` 覆盖），会 monkey-patch 网络、强制缓存过期、固定 `GOLDEN_AS_OF="2026-10-30"`。任何工具抛错或 `ok` 不一致时脚本非零退出。

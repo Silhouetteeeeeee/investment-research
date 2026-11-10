@@ -76,9 +76,9 @@ class TradingWiringTest {
 
     @Test
     void trading_registry_extends_chat_tools_with_four_trading_tools() {
-        // chat 注册 33 个工具（JSON 里的 load_skill 由框架提供，不在 registry 里）
-        assertThat(chatRegistry.schemas()).hasSize(33);
-        assertThat(tradingRegistry.schemas()).hasSize(37);
+        // chat 注册 34 个工具（JSON 里的 load_skill 由框架提供，不在 registry 里）
+        assertThat(chatRegistry.schemas()).hasSize(34);
+        assertThat(tradingRegistry.schemas()).hasSize(38);
         assertThat(tradingRegistry.schemas())
                 .extracting(ToolSchema::name)
                 .contains(
