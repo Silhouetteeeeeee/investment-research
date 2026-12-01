@@ -124,6 +124,41 @@ class AskServiceTest {
     }
 
     @Test
+    void knowledge_question_without_a_company_reaches_the_model() {
+        engine.result = answer();
+        CapturingSink sink = new CapturingSink();
+
+        service().ask(null, "什么是市盈率", sink);
+
+        Conversation created = repository.conversations.get(1L);
+        assertThat(created.primaryCode()).isEqualTo(QuestionRouter.GENERAL_CODE);
+        assertThat(created.primaryName()).isEqualTo(QuestionRouter.GENERAL_NAME);
+        assertThat(created.title()).isEqualTo("问答 · 什么是市盈率");
+        assertThat(types(sink)).containsExactly("state", "meter", "done");
+        assertThat(sink.events.get(0))
+                .containsEntry("code", QuestionRouter.GENERAL_CODE)
+                .containsEntry("name", "问答")
+                .containsEntry("notice", "");
+        assertThat(engine.calls).isEqualTo(1);
+        assertThat(engine.seenCode).isEqualTo(QuestionRouter.GENERAL_CODE);
+        assertThat(engine.seenQuestion).isEqualTo("什么是市盈率");
+    }
+
+    @Test
+    void knowledge_question_keeps_the_current_company() {
+        long current = seed("贵州茅台 · 上一轮", "600519", "贵州茅台");
+        engine.result = answer();
+        CapturingSink sink = new CapturingSink();
+
+        service().ask(current, "什么是市盈率", sink);
+
+        assertThat(repository.conversations).hasSize(1);
+        assertThat(sink.events.get(0)).containsEntry("code", "600519").containsEntry("notice", "");
+        assertThat(engine.seenCode).isEqualTo("600519");
+        assertThat(engine.seenConversationId).isEqualTo(current);
+    }
+
+    @Test
     void unrecognised_company_emits_only_warning() {
         CapturingSink sink = new CapturingSink();
 

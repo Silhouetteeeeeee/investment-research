@@ -80,8 +80,8 @@ investment-research/
 
 ## 6. 一次问答能做什么（能力摘要）
 
-- 用户提问 → `QuestionRouter` 识别公司（代码/名称/别名）或大盘（`MARKET`）。
-- 未识别公司 → 只回一条 warning，不建会话。
+- 用户提问 → `QuestionRouter` 识别公司（代码/名称/别名）或大盘（`MARKET`）；没有公司的概念问题走通用问答（`GENERAL`）。
+- 既不是公司也不是概念的新问题（「你好」「帮我看看这个」）→ 只回一条 warning，不建会话。
 - 识别后建会话、落用户消息、通过 `HarnessAgent` 流式跑，模型按系统提示先 `load_skill_through_path` 再调工具。
 - 工具结果统一 `ToolResult{ok, company, as_of, sources, data, error, cached}`；来源 id 进入本次运行的引用表。
 - 回答中的 `[[source-id]]` 被 `CitationValidator` 校验，未知 id 记入 `issues`（页面只显示前 2 条）。

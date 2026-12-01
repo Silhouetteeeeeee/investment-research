@@ -72,6 +72,7 @@ public final class AskService {
                 notice = "已切换到 " + route.name() + "（" + route.code() + "），开始新对话。";
             }
         }
+        // 概念问题的 code 是 GENERAL，会继续往下走模型。这里只拦住仍然没认出对象的闲聊。
         if (route.code() == null || route.code().isEmpty()) {
             out.send(event("type", "warning", "text", UNKNOWN_COMPANY_WARNING));
             out.complete();

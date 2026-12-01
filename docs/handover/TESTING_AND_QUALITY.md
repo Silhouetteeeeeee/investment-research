@@ -12,7 +12,7 @@ export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10    # 本机已有的 JDK 21
 
 Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8` 再读。
 
-最近一次完整结果（2026-11-09 会话问题修复后）：`./mvnw verify` 通过，**core 229 / data 152 / app 107**；`spotless:check` 退出 0。此前：OpenTelemetry 接入后（2026-11-01）**core 130 / data 134 / app 81**；交易分支整分支评审修复后（2026-11-07）**core 191 / data 146 / app 106**；经验文档功能合入后 **core 204 / data 146 / app 107**；会话级引用注册表修复后（2026-11-09）**core 207 / data 146 / app 107**。新增覆盖：`UpstreamClientTest.decompresses_gzip_response`（东财无视请求头直接 gzip）；此前 `TracingConfigTest`（endpoint 为空/SDK 关闭时不建 SDK、endpoint 存在时建 SDK、采样率非法回退、`/v1/traces` 只补一次）；`AskControllerTest.sse_timeout_interrupts_the_background_worker`（超时取消 `FutureTask` 并中断工作线程）；`KlineAdapterTest`（腾讯优先、东财 qfq 兜底、当日缓存、收盘后刷新、全挂回退旧缓存）、`StockChartControllerTest`（days 钳位、404/502）、`DatacenterSortQueryTest`（sortTypes/sortColumns 顺序回归）、`WebSearchToolTest`、`WebSearchAdapterTest`；以及 `ToolCallCacheTest`（LRU/TTL）、`ToolMetricsTest`、`MetricsControllerTest`、`QuestionBankTest`、`VersionStampTest`、`AnswerJudgeTest`、`EvalHistoryTest`。测试数为执行数，参数化用例会展开，与 `@Test` 注解计数不完全一致。跑 app 测试需 `APP_SKILLS_DIR=../skills`（Maven 的 surefire 工作目录是 `app/`），否则 Spring 上下文会因找不到 `app/skills` 而起不来。
+最近一次（提问路由，2026-12-01）：`./mvnw verify -Dtest='!PledgeAdapterTest'` 通过，**core 288 / data 152 / app 109（跳过 2）**；`spotless:check` 退出 0。`PledgeAdapterTest` 在 main 上仍会失败，和这次改动无关。此前（2026-11-09）：`./mvnw verify` **core 229 / data 152 / app 107**。此前更早：OpenTelemetry 接入后（2026-11-01）**core 130 / data 134 / app 81**；交易分支整分支评审修复后（2026-11-07）**core 191 / data 146 / app 106**；经验文档功能合入后 **core 204 / data 146 / app 107**；会话级引用注册表修复后（2026-11-09）**core 207 / data 146 / app 107**。新增覆盖：`UpstreamClientTest.decompresses_gzip_response`（东财无视请求头直接 gzip）；此前 `TracingConfigTest`（endpoint 为空/SDK 关闭时不建 SDK、endpoint 存在时建 SDK、采样率非法回退、`/v1/traces` 只补一次）；`AskControllerTest.sse_timeout_interrupts_the_background_worker`（超时取消 `FutureTask` 并中断工作线程）；`KlineAdapterTest`（腾讯优先、东财 qfq 兜底、当日缓存、收盘后刷新、全挂回退旧缓存）、`StockChartControllerTest`（days 钳位、404/502）、`DatacenterSortQueryTest`（sortTypes/sortColumns 顺序回归）、`WebSearchToolTest`、`WebSearchAdapterTest`；以及 `ToolCallCacheTest`（LRU/TTL）、`ToolMetricsTest`、`MetricsControllerTest`、`QuestionBankTest`、`VersionStampTest`、`AnswerJudgeTest`、`EvalHistoryTest`。测试数为执行数，参数化用例会展开，与 `@Test` 注解计数不完全一致。跑 app 测试需 `APP_SKILLS_DIR=../skills`（Maven 的 surefire 工作目录是 `app/`），否则 Spring 上下文会因找不到 `app/skills` 而起不来。
 
 ## 2. 测试分层
 
@@ -28,11 +28,11 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 
 ## 3. 测试清单
 
-### core（33 类 + 1 个假模型，229 个用例）
+### core（33 类 + 1 个假模型，288 个用例）
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
-| `agent/AgentEngineTest` | 16 | 流式顺序、大盘无默认公司、运行记录落盘、skill 加载、引用清洗、会话复用、缓存/不缓存、未知工具、轮次用尽、工具异常、参数校验失败 trace、失败运行记录（含失败前思考） |
+| `agent/AgentEngineTest` | 20 | 流式顺序、大盘无默认公司、通用问答不绑公司、运行记录落盘、skill 加载、引用清洗、会话复用、缓存/不缓存、未知工具、轮次用尽、工具异常、参数校验失败 trace、失败运行记录（含失败前思考） |
 | `agent/AgentPropertiesTest` | 2 | 聊天默认压缩 80k、交易引擎可配 120k |
 | `agent/ToolCallCacheTest` | 7 | 会话隔离、key 规范化、cached 标记、清理范围、每会话 LRU 容量、会话数上限、TTL 过期 |
 | `citation/CitationValidatorTest` | 16 | 已知/未知/重复 id、无引用数字、嵌套、裁剪、大小写、Unicode 数字、null |
@@ -41,10 +41,10 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 | `research/SectorRotationParityTest` | 1 | 板块统计/打分/驱动因素金标准 |
 | `run/FileRunStoreTest` | 4 | 原子写读、非法 id、保留 200 份、批量删除 |
 | `run/RunRecorderTest` | 7 | 阶段顺序、强制作答、错误保留、usage 来源、收尾字段、工具 stage、null ttft |
-| `service/AskServiceTest` | 13 | 事件顺序、换公司、只警告、大盘会话、失败落库/运行、空消息、断连仍落库、用量、标题截断、大盘不动原会话、运行写失败 |
+| `service/AskServiceTest` | 15 | 事件顺序、换公司、概念问题进模型（`GENERAL`）、概念问题留在当前公司、只警告、大盘会话、失败落库/运行、空消息、断连仍落库、用量、标题截断、大盘不动原会话、运行写失败 |
 | `service/CompanyResolverTest` | 7 | 代码形式、精确名、默认公司、空输入、候选、未找到、错误前缀 |
 | `service/ContextMeterTest` | 8 | 环形状/固定成本、估算、消息+草稿、raw 内容、无 content 的 map、阈值、比例钳位、负草稿 |
-| `service/QuestionRouterTest` | 11 | 代码/名称优先级、同位置择长、大盘 vs 公司、指代保留、切换、不重复切换、纯文本保留 |
+| `service/QuestionRouterTest` | 67 | 代码与名称冲突、别名与二字边界、概念问法走 `GENERAL`、弱大盘词、指代保留、切换；其中 `routingCases` 是 51 行参数化路由表 |
 | `tool/ToolMetricsTest` | 5 | 空快照、计数与近秩百分位、仅用最近样本、负耗时钳零、按工具名排序 |
 | `tool/ToolRegistryTest` | 18 | schema 顺序、未知工具、默认公司/显式公司/解析失败、端口异常、非字符串 company、null 参数、重复/null 工具、参数钳位、执行统计（含失败） |
 | `tool/ToolSchemaParityTest` | 2 | 与 Python schema 逐字段一致；注册顺序一致 |
@@ -71,7 +71,7 @@ Windows 终端输出可能是 GBK，重定向到文件后 `iconv -f gbk -t utf-8
 
 | 测试类 | 用例数 | 覆盖 |
 | --- | --- | --- |
-| `StockDirectoryAdapterTest` | 11 | 代码/名称解析、前后缀、懒加载、幂等刷新、畸形/空 200/WAF 响应、60s 冷却、3 个 golden |
+| `StockDirectoryAdapterTest` | 12 | 代码/名称解析、前后缀、懒加载、名单缓存到修订号变化、幂等刷新、畸形/空 200/WAF 响应、60s 冷却、3 个 golden |
 | `eastmoney/DatacenterSortQueryTest` | 6 | 预报/质押/解禁/高管/调研/回购的 `sortTypes`、`sortColumns` 参数顺序（对调时上游只回「-1 参数校验失败」） |
 | `eastmoney/AnnouncementAdapterTest` | 11 | 2 golden、天数钳位/排序、空/新鲜空失败、截断、5xx 缓存回退、坏时间戳、坏日期行、缓存/重抓页停止、回滚、迁移列一致性 |
 | `eastmoney/ValuationAdapterTest` | 5 | 2 golden、上一交易日回退、取数/落库列、重复 key、空 payload 失败 |

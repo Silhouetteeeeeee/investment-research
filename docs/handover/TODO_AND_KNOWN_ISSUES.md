@@ -55,7 +55,7 @@
 | 7 | 工具层重复解析帮助函数；两个 memory 工具重复 map 强转 | `CompanyTool` vs `ResolveCompanyTool`；`AppendResearchRecordTool`/`UpdateResearchRecordTool` | 低 |
 | 8 | ~~`ToolCallCache` 无容量/TTL 上限~~ **已修**：每会话 200 条、最多 500 个会话、30 分钟 TTL，均按 LRU/访问时间淘汰 | `core/agent/ToolCallCache.java`；`ToolCallCacheTest` 7 个用例 | — |
 | 9 | `FileRunStore.prune` 把目录内所有 `*.json` 当运行文件 | `FileRunStore.java:100` | 低 |
-| 10 | 大盘词用宽泛子串匹配，无关问题可能被路由成大盘会话 | `QuestionRouter.java:21-35` | 中（影响用户体验） |
+| 10 | ~~大盘词用宽泛子串匹配，无关问题可能被路由成大盘会话~~ **已修**：「市场 / 新闻 / 政策 / 策略 / 情绪 / 走势」不再单独触发；概念问题走 `GENERAL` 交给模型。路由用例表在 `QuestionRouterTest.routingCases` | `QuestionRouter`、`CompanyIndex` | — |
 | 11 | `ConversationController` 每请求多次 `find`/`messages`，无事务 | `ConversationController.java` | 低 |
 | 12 | 数据层 `catch (RuntimeException)` 约 71 处；多数会 `throw` 或写进 `ToolResult.errors`（已暴露给调用方），真正静默吞掉的约 11 处**已补日志**（退化到缓存/空值处用 WARN，纯解析兜底用 DEBUG）。剩余宽泛 catch 是有意的降级路径，不再逐处改窄 | `data/src/main` | 低（排障已可定位） |
 | 13 | `PledgeAdapter.daysSince` 用 `LocalDate.now()` 而非注入的 `Clock` | `PledgeAdapter.java:516` | 低（测试时钟与 stale 判断可能不一致） |

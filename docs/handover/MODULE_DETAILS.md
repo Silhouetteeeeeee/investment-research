@@ -9,17 +9,18 @@
 | 类 | 职责 | 关键成员 |
 | --- | --- | --- |
 | `AskService` | 一次提问的编排：路由 → 建会话 → 落用户消息 → 调引擎 → 落助手消息 → 发 SSE | `ask(Long conversationId, String question, EventSink sink)`；`static buildTitle(String name, String question)`；常量 `UNKNOWN_COMPANY_WARNING`、`METER_INTERVAL_MS=400`、`TITLE_LIMIT=30`、`PAGE_ISSUE_LIMIT=2` |
-| `QuestionRouter` | 公司/大盘识别与「是否换会话」 | `Route route(String currentCode, String currentName, String question)`；`MARKET_CODE="MARKET"`、`MARKET_NAME="大盘"`、`SIX_DIGITS="(?<!\d)(\d{6})(?!\d)"` |
+| `QuestionRouter` | 公司/大盘/通用问答识别与「是否换会话」 | `Route route(...)`；`MARKET_CODE="MARKET"`、`GENERAL_CODE="GENERAL"`；`bindsCompany` 排除这两种 code |
 | `CompanyResolver` | 工具层的公司解析（代码/名称/模糊候选） | `ResolvedCompany resolve(String query, String fallback)`；`MAX_CANDIDATES=5` |
 | `ContextMeter` | 上下文占用估算 | `Map usage(long cid, int draftTokens)`；`estimateTokens(String)`；`BUDGET_TOKENS=55_000`、`HARD_TOKENS=80_000`；`FIXED_TOKENS` 由 system.md + tool-schemas.json 计算 |
 | `EventSink` | SSE 发送抽象 | `send(Map<String,Object>)`、`complete()` |
 | `Route` / `ResolvedCompany` | 路由/解析结果 record | `Route(code,name,reset)`、`ResolvedCompany(code,error,candidates)` |
 
-路由规则（`QuestionRouter.java:46-64`）：
+路由规则：
 
-1. 问题里能解析出公司（六位代码优先，然后名称；同一位置取更长的名称）→ 用该公司，`reset = code != currentCode`。
-2. 否则若命中大盘词（`MARKET_WORDS` 子串匹配）：仅当当前会话是公司、且问题里出现指代词（它/该股/这家/该公司/这只/此股）时保留当前公司；否则 `Route("MARKET","大盘", reset = currentCode != "MARKET")`。
-3. 否则保留当前会话。
+1. 问题里能解析出公司（全名、别名、六位代码一起看；重叠时取更长的表面；名称和另一家的裸代码冲突时名称赢；二字名/别名要有边界）→ 用该公司，`reset = code != currentCode`。别名来自去空格、去 `ST`/`-U`/尾缀 `A`、`股份/集团/控股`、地名开头，外加一份常用简称（茅台、招行、工行……）；二字泛词（食品、银行、市场……）不做别名。
+2. 否则若是大盘问题：强词（大盘、涨停、北向、选股……）直接算；「市场 / 新闻 / 政策 / 策略 / 情绪 / 走势」必须再搭配时间或「怎么样 / 有什么」这类问法。概念问法（什么是、怎么算、有什么区别、为什么）不算大盘，除非同时带「今天 / 最近」这类时间词。当前会话是公司且出现指代词（它/该股/这家/该公司/这只/此股）时留下该公司，否则 `Route("MARKET","大盘", …)`。
+3. 否则若没有当前会话、且是概念问法 → `Route("GENERAL","问答", true)`，模型按系统提示直接回答，不绑默认公司。
+4. 否则保留当前会话。新会话里既不是公司也不是概念（例如「帮我看看这个」「你好」）code 仍为空，`AskService` 回 warning。
 
 ### 1.2 `core.agent`
 
@@ -132,7 +133,7 @@
 
 | 适配器 | 端口 | 上游 / 存储 |
 | --- | --- | --- |
-| `StockDirectoryAdapter` | `CompanyDirectory` | 懒加载 `StockMasterSync`；`FAILURE_COOLDOWN_MS=60_000` |
+| `StockDirectoryAdapter` | `CompanyDirectory` | 懒加载 `StockMasterSync`；`FAILURE_COOLDOWN_MS=60_000`；整表按 `count\|max(refreshed_at)` 缓存在内存，主表刷新后下一次查询才重装 |
 | `CompanyProfileAdapter` | `CompanyProfilePort` | F10 CompanySurvey；`company_profile`，30 天 |
 | `SegmentAdapter` | `SegmentPort` | F10 BusinessAnalysis；`biz_segment` |
 | `FinanceAdapter` | `FinancePort` | 新浪财报三表；`fin_*`，7 天 |
