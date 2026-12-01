@@ -166,13 +166,16 @@ class AskServiceTest {
         assertThat(types(sink)).containsExactly("state", "meter", "error");
         Map<String, Object> error = sink.events.get(sink.events.size() - 1);
         assertThat(error)
-                .containsEntry("text", "研究失败：boom")
+                .containsEntry("code", "research_failed")
+                .containsEntry("text", "研究失败")
                 .containsEntry("conversation_id", 1L)
                 .containsEntry("run", null);
+        assertThat(error.get("text").toString()).doesNotContain("boom");
         List<StoredMessage> stored = repository.stored(1L);
         assertThat(stored).extracting(StoredMessage::role).containsExactly("user", "error");
         assertThat(stored.get(1).payload())
-                .containsEntry("text", "研究失败：boom")
+                .containsEntry("code", "research_failed")
+                .containsEntry("text", "研究失败")
                 .containsEntry("run", null);
         assertThat(repository.usages).isEmpty();
         assertThat(runStore.written).isEmpty();
@@ -204,8 +207,12 @@ class AskServiceTest {
         service().ask(null, "东鹏饮料的营收怎么样", sink);
 
         Map<String, Object> error = sink.events.get(sink.events.size() - 1);
-        assertThat(error).containsEntry("text", "研究失败：");
-        assertThat(repository.stored(1L).get(1).payload()).containsEntry("text", "研究失败：");
+        assertThat(error)
+                .containsEntry("code", "research_failed")
+                .containsEntry("text", "研究失败");
+        assertThat(repository.stored(1L).get(1).payload())
+                .containsEntry("code", "research_failed")
+                .containsEntry("text", "研究失败");
     }
 
     @Test

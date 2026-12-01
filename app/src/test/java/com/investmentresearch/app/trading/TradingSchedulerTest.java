@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.investmentresearch.app.config.TradingProperties;
+import com.investmentresearch.core.port.SingleInstanceLock;
 import com.investmentresearch.core.domain.trade.PhaseRecord;
 import com.investmentresearch.core.domain.trade.TradePlan;
 import com.investmentresearch.core.domain.trade.TradingPhase;
@@ -48,7 +49,29 @@ class TradingSchedulerTest {
     private TradingScheduler scheduler() {
         return new TradingScheduler(
                 service, executor, gate, repo, broadcaster,
-                new TradingProperties(true, 10, 15), clock);
+                new TradingProperties(true, 10, 15), clock, SingleInstanceLock.LEADER);
+    }
+
+    @Test
+    void follower_skips_scheduled_trading_work() {
+        TradingScheduler scheduler =
+                new TradingScheduler(
+                        service,
+                        executor,
+                        gate,
+                        repo,
+                        broadcaster,
+                        new TradingProperties(true, 10, 15),
+                        clock,
+                        () -> false);
+
+        scheduler.preMarketWindow();
+        scheduler.tick();
+        scheduler.midday();
+        scheduler.close();
+        scheduler.catchUp();
+
+        verifyNoInteractions(service, executor, repo, gate, broadcaster);
     }
 
     private void gateIs(TradingDayGate.Status status) {

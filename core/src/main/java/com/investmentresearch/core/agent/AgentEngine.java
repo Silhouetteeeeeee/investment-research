@@ -231,7 +231,7 @@ public final class AgentEngine implements AssistantEngine {
             // 失败前取到的来源也留下，下一轮引用它们不该变成 [?]
             registry.putAll(state.sources);
             saveKnownSources(conversationId, registry);
-            // 不再自己加前缀：AskService 会拼"研究失败："，加两层就成"研究失败：回答生成失败：…"
+            // 页面只显示稳定的「研究失败」。这里的原文进运行记录，AskService 再把它写进日志。
             throw new EngineFailure(
                     message,
                     recordedRun(recorder, issues),

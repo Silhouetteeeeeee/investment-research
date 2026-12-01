@@ -58,7 +58,7 @@
 | `stock/shareholders.py` | 股东 | `ShareholderAdapter` | 端口 | 已实现 | — |
 | `stock/valuation.py` | 估值数据 | `ValuationAdapter` | 端口 | 已实现 | — |
 | `stock/finance_*`（finance_fields/metrics/history/snapshot） | 财报三表与指标 | `FinanceAdapter`、`FinanceSupport`、`FinanceSnapshot`、`FinanceStatements`、`FinanceMetrics`、`FinancialHistoryAdapter` | 端口/拆分 | 已实现 | `FinanceAdapter.java` |
-| `stock/disclosure_service.py` | 披露状态刷新 | 只有 `FinDisclosureMapper`（`V8` 表存在，但无写入者） | 未接 | **部分实现 / 待确认** | `FinanceAdapter.java:46` 注释 |
+| `stock/disclosure_service.py` | 披露状态刷新 | `DisclosureSync` 写 `fin_disclosure`，`FinanceAdapter` 按实际披露日重抓 | 东财 `RPT_PUBLIC_BS_APPOIN` | **已实现** | `DisclosureSync`、`FinanceAdapter.stale` |
 | `stock/finance_scheduler.py` | 定时刷新财报 | 无 | — | **未迁移** | 无对应物 |
 | `stock/briefing.py` | 桌面端简报 | 无 | — | 未迁移 | — |
 | `stock/utils.py` | 前缀/新浪/雪球/交易日历 | 部分拆成 `EastmoneySupport`、`Sina*Source`、`MarketSupport` | 部分 | **部分实现**（雪球未接，`XQ_TOKEN` 无代码读取） | — |

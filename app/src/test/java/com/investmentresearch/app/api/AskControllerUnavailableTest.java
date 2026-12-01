@@ -50,8 +50,8 @@ class AskControllerUnavailableTest {
                 .andExpect(
                         content()
                                 .string(
-                                        "data: {\"type\":\"error\",\"text\":\"助手不可用："
-                                                + "请先设置环境变量 DEEPSEEK_API_KEY\"}\n\n"));
+                                        "data: {\"type\":\"error\",\"code\":\"assistant_unavailable\","
+                                                + "\"text\":\"助手不可用\"}\n\n"));
 
         verifyNoInteractions(service);
     }

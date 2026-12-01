@@ -25,8 +25,13 @@ import com.investmentresearch.core.tool.ResolveCompanyTool;
 import com.investmentresearch.data.persistence.StockEntity;
 import com.investmentresearch.data.persistence.StockMapper;
 import com.investmentresearch.data.sync.StockMasterSync;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.investmentresearch.data.upstream.RestClientUpstreamClient;
 import com.investmentresearch.data.upstream.UpstreamClient;
+import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -61,6 +66,7 @@ class StockDirectoryAdapterTest {
 
     private WireMockServer server;
     private SqlSession session;
+    private UnpooledDataSource dataSource;
     private StockMapper mapper;
     private StockMasterSync sync;
     private StockDirectoryAdapter adapter;
@@ -102,8 +108,7 @@ class StockDirectoryAdapterTest {
         GlobalConfig globalConfig = new GlobalConfig();
         globalConfig.setDbConfig(new GlobalConfig.DbConfig().setIdType(IdType.AUTO));
         GlobalConfigUtils.setGlobalConfig(configuration, globalConfig);
-        UnpooledDataSource dataSource =
-                new UnpooledDataSource("org.sqlite.JDBC", url, null, null);
+        dataSource = new UnpooledDataSource("org.sqlite.JDBC", url, null, null);
         configuration.setEnvironment(
                 new Environment("test", new JdbcTransactionFactory(), dataSource));
         configuration.addMapper(StockMapper.class);
@@ -187,6 +192,50 @@ class StockDirectoryAdapterTest {
         server.verify(
                 1,
                 getRequestedFor(urlPathEqualTo(CLIST_PATH)).withQueryParam("pn", equalTo("1")));
+    }
+
+    @Test
+    void upstream_failure_is_logged_before_cooldown() {
+        Logger logger = (Logger) LoggerFactory.getLogger(StockDirectoryAdapter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            server.resetAll();
+            server.stubFor(
+                    get(urlPathEqualTo(CLIST_PATH)).willReturn(aResponse().withStatus(500)));
+
+            adapter.byCode("605499");
+
+            assertThat(appender.list)
+                    .anyMatch(
+                            event ->
+                                    event.getLevel() == Level.WARN
+                                            && event.getFormattedMessage().contains("股票主表刷新失败"));
+            assertThat(mapper.selectCount(null)).isZero();
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void scheduled_refresh_runs_only_for_the_leader() {
+        assertThat(StockMasterSync.DEFAULT_ENDPOINT)
+                .isEqualTo("https://push2.eastmoney.com/api/qt/clist/get");
+        sync.scheduledRefresh();
+        assertThat(mapper.selectCount(null)).isEqualTo(EXPECTED_STOCKS);
+        server.resetRequests();
+
+        StockMasterSync follower =
+                new StockMasterSync(
+                        mapper,
+                        new RestClientUpstreamClient(),
+                        server.baseUrl() + CLIST_PATH,
+                        new DataSourceTransactionManager(dataSource),
+                        () -> false);
+        follower.scheduledRefresh();
+
+        server.verify(0, getRequestedFor(urlPathEqualTo(CLIST_PATH)));
     }
 
     @Test

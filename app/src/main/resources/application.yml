@@ -7,7 +7,7 @@ spring:
       pool:
         size: 4
   datasource:
-    url: jdbc:sqlite:file:${APP_DATA_DIR:./var}/app.db?busy_timeout=5000
+    url: jdbc:sqlite:file:${APP_DATA_DIR:./var}/app.db?busy_timeout=5000&journal_mode=WAL
     driver-class-name: org.sqlite.JDBC
     hikari:
       maximum-pool-size: 4

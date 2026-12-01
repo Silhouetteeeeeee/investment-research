@@ -65,7 +65,7 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 | 追踪 | OTel traces 按需经 OTLP/HTTP 导出（`OTEL_EXPORTER_OTLP_ENDPOINT`，留空为 no-op）；`app/config/TracingConfig` 建 SDK，`AgentEngine` 挂 `OtelTracingMiddleware`；指标走 `/api/metrics` |
 | Prompt | `core/src/main/resources/prompts/system.md`；skill 正文 `skills/<name>/SKILL.md`（15 个） |
 | 金标准 | `core/src/test/resources/golden/**`、`fixtures/*.db`、`data/src/test/resources/wiremock/**`（由 `tools/golden/gen_golden.py`、`tools/fixtures/record.py` 生成） |
-| 已知差异 | 上下文压缩、运行记录字段、`fin_disclosure` 无写入者、`XQ_TOKEN` 无人读、`frontend/README.md` 过时 |
+| 已知差异 | 上下文压缩、运行记录字段、`XQ_TOKEN` 无人读、`frontend/README.md` 过时 |
 
 ## 5. 当前进度（以 `git log` 为准）
 
