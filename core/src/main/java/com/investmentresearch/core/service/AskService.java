@@ -10,6 +10,8 @@ import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.TraceStep;
 import com.investmentresearch.core.port.ConversationRepository;
 import com.investmentresearch.core.port.RunStore;
+import com.investmentresearch.core.quota.QuotaExceeded;
+import com.investmentresearch.core.quota.UsageGovernor;
 import com.investmentresearch.core.run.RunRecord;
 import com.investmentresearch.core.run.RunSummary;
 import java.time.Clock;
@@ -32,6 +34,7 @@ public final class AskService {
     private final ContextMeter meter;
     private final RunStore runStore;
     private final Clock clock;
+    private final UsageGovernor governor;
 
     public AskService(
             ConversationRepository repository,
@@ -49,16 +52,69 @@ public final class AskService {
             ContextMeter meter,
             RunStore runStore,
             Clock clock) {
+        this(repository, engine, router, meter, runStore, clock, UsageGovernor.unlimited());
+    }
+
+    public AskService(
+            ConversationRepository repository,
+            AssistantEngine engine,
+            QuestionRouter router,
+            ContextMeter meter,
+            RunStore runStore,
+            Clock clock,
+            UsageGovernor governor) {
         this.repository = repository;
         this.engine = engine;
         this.router = router;
         this.meter = meter;
         this.runStore = runStore;
         this.clock = clock;
+        this.governor = governor == null ? UsageGovernor.unlimited() : governor;
     }
 
     public void ask(Long conversationId, String question, EventSink sink) {
-        Sink out = new Sink(sink);
+        ask(conversationId, question, sink, CallContext.anonymous());
+    }
+
+    public void ask(Long conversationId, String question, EventSink sink, CallContext call) {
+        CallContext context = call == null ? CallContext.anonymous() : call;
+        Sink out = new Sink(sink, context);
+        UsageGovernor.Admission admission = null;
+        try {
+            admission = governor.admit(context.callerId(), question);
+            runAsk(conversationId, question, out, context);
+        } catch (QuotaExceeded denied) {
+            // 进引擎之前就拒绝：不建会话，也不留用户消息。文案原样给页面。
+            refuse(out, denied.getMessage());
+        } finally {
+            if (admission != null) {
+                admission.close();
+            }
+        }
+    }
+
+    private void refuse(Sink out, String message) {
+        try {
+            out.send(event("type", "error", "text", message));
+            out.complete();
+        } catch (ClientDisconnected ignored) {
+            // 拒绝句还没送出去连接就断了，没有需要收回的会话
+        }
+    }
+
+    private void runAsk(Long conversationId, String question, Sink out, CallContext call) {
+        Turn turn = new Turn();
+        try {
+            dispatch(conversationId, question, out, call, turn);
+        } catch (ClientDisconnected cancelled) {
+            // 中断标记会让随后的删消息走 NIO 时失败，先清掉。
+            Thread.interrupted();
+            rollback(turn);
+        }
+    }
+
+    private void dispatch(
+            Long conversationId, String question, Sink out, CallContext call, Turn turn) {
         Long current = conversationId != null && conversationId > 0 ? conversationId : null;
         Conversation meta = current == null ? null : repository.find(current).orElse(null);
         String currentCode = meta == null ? null : meta.primaryCode();
@@ -81,21 +137,23 @@ public final class AskService {
             current =
                     repository.create(
                             buildTitle(route.name(), question), route.code(), route.name());
+            turn.created = true;
         }
-        long cid = current;
+        turn.cid = current;
         out.send(
                 event(
                         "type", "state",
-                        "conversation_id", cid,
+                        "conversation_id", turn.cid,
                         "code", route.code(),
                         "name", route.name(),
                         "notice", notice));
         // 初始占用不含刚提交的问题：Python 的 meter 读 agent 历史，新增用户消息尚未进入
-        sendMeter(out, cid, 0);
-        repository.append(cid, "user", event("text", question));
+        sendMeter(out, turn.cid, 0);
+        turn.userSeq = repository.append(turn.cid, "user", event("text", question));
 
         Draft draft = new Draft();
         long[] lastMeter = {clock.millis() - METER_INTERVAL_MS};
+        long cid = turn.cid;
         StreamListener listener =
                 new StreamListener() {
                     @Override
@@ -132,23 +190,24 @@ public final class AskService {
                 };
 
         AskResult answer;
+        RunCancellation.bind(call::clientGone);
         try {
             answer = engine.ask(cid, route.code(), route.name(), question, listener);
+        } catch (ClientDisconnected cancelled) {
+            throw cancelled;
+        } catch (QuotaExceeded quota) {
+            // 预算文案不再加「研究失败：」前缀，页面要直接读得懂为什么停了。
+            turn.storedReply = persistFailure(out, cid, quota.getMessage(), quota.run());
+            return;
         } catch (RuntimeException error) {
             String text = "研究失败：" + errorText(error);
             // 引擎失败也带着已经跑完的那次运行记录（agent.py:563,720-723），
             // 页面靠 message.run.id 才打得开这条失败消息的时间线
-            Map<String, Object> run =
-                    writeRun(error instanceof EngineFailure failure ? failure.run() : null);
-            repository.append(cid, "error", event("text", text, "run", run));
-            out.send(
-                    event(
-                            "type", "error",
-                            "text", text,
-                            "conversation_id", cid,
-                            "run", run));
-            out.complete();
+            RunRecord recorded = error instanceof EngineFailure failure ? failure.run() : null;
+            turn.storedReply = persistFailure(out, cid, text, recorded);
             return;
+        } finally {
+            RunCancellation.clear();
         }
 
         List<Map<String, Object>> sources = new ArrayList<>();
@@ -173,6 +232,7 @@ public final class AskService {
         Map<String, Object> persisted = new LinkedHashMap<>(message);
         persisted.put("raw", answer.raw() == null ? List.of() : answer.raw());
         repository.append(cid, "assistant", persisted);
+        turn.storedReply = true;
 
         Map<String, Object> usage = meter.usage(cid, 0);
         repository.updateUsage(cid, usage);
@@ -184,6 +244,43 @@ public final class AskService {
                         "message", message,
                         "usage", usage));
         out.complete();
+    }
+
+    /** @return 失败回复已经写入会话，断线时不能再把用户消息撤掉。 */
+    private boolean persistFailure(Sink out, long cid, String text, RunRecord recorded) {
+        Map<String, Object> run = writeRun(recorded);
+        repository.append(cid, "error", event("text", text, "run", run));
+        try {
+            out.send(
+                    event(
+                            "type", "error",
+                            "text", text,
+                            "conversation_id", cid,
+                            "run", run));
+            out.complete();
+        } catch (ClientDisconnected ignored) {
+            // 回复已经落库，断线只是页面收不到这一帧
+        }
+        return true;
+    }
+
+    /** 客户端走了还没配上回复：撤掉刚写入的用户消息，避免会话里留下一问无答。 */
+    private void rollback(Turn turn) {
+        if (turn.storedReply || turn.cid < 0) {
+            return;
+        }
+        try {
+            if (turn.created) {
+                repository.delete(turn.cid);
+                engine.deleteSession(turn.cid);
+                return;
+            }
+            if (turn.userSeq > 0) {
+                repository.deleteMessage(turn.cid, turn.userSeq);
+            }
+        } catch (RuntimeException ignored) {
+            // 撤回失败不能再把断线变成一条「助手不可用」
+        }
     }
 
     private Map<String, Object> writeRun(RunRecord run) {
@@ -285,23 +382,41 @@ public final class AskService {
         return event;
     }
 
-    /** A client that disconnects mid-stream must not abort the answer or its persistence. */
+    /**
+     * 发送失败或底层报告客户端已离开时抛 {@link ClientDisconnected}，让引擎停下来。
+     * 已经断过之后的发送继续抛，避免半截流还在往下跑。
+     */
     private static final class Sink {
         private final EventSink delegate;
+        private final CallContext call;
         private boolean dead;
 
-        Sink(EventSink delegate) {
+        Sink(EventSink delegate, CallContext call) {
             this.delegate = delegate;
+            this.call = call;
         }
 
         void send(Map<String, Object> event) {
-            if (dead) {
-                return;
+            if (dead || call.clientGone() || delegate.clientGone()) {
+                dead = true;
+                call.markClientGone();
+                throw new ClientDisconnected();
             }
             try {
                 delegate.send(event);
+            } catch (ClientDisconnected cancelled) {
+                dead = true;
+                call.markClientGone();
+                throw cancelled;
             } catch (RuntimeException error) {
                 dead = true;
+                call.markClientGone();
+                throw new ClientDisconnected();
+            }
+            if (call.clientGone() || delegate.clientGone()) {
+                dead = true;
+                call.markClientGone();
+                throw new ClientDisconnected();
             }
         }
 
@@ -313,8 +428,17 @@ public final class AskService {
                 delegate.complete();
             } catch (RuntimeException error) {
                 dead = true;
+                call.markClientGone();
             }
         }
+    }
+
+    /** 这一问建了什么、写到哪，断线时据此决定撤哪一条。 */
+    private static final class Turn {
+        private boolean created;
+        private long cid = -1L;
+        private int userSeq;
+        private boolean storedReply;
     }
 
     private static final class Draft {

@@ -108,6 +108,11 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     }
 
     @Override
+    public void deleteMessage(long conversationId, int seq) {
+        messageMapper.deleteBySeq(conversationId, seq);
+    }
+
+    @Override
     public void updateUsage(long conversationId, Map<String, Object> usage) {
         conversationMapper.update(
                 null,

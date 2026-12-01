@@ -183,16 +183,17 @@
 | `StockChartController` | `GET /api/stocks/{code}/kline`；`code` 必须六位；`days` 夹到 20..500（默认 120）；上游异常 → 502 |
 | `MetricsController` | `GET /api/metrics`；JDK `OperatingSystemMXBean` / `MemoryMXBean` + `ToolRegistry.metrics()` |
 | `HealthController` | `/health` → `ok` |
-| `SseWriter` | `data: <json>\n\n`；断连后静默 |
+| `SseWriter` | `data: <json>\n\n`；断连后 `clientGone`，编排层取消这一轮 |
 | `AssistantConfig` | 全部核心 Bean；缺 key → `UnavailableEngine("请先设置环境变量 DEEPSEEK_API_KEY")` |
 | `MemoryImportRunner` | `APP_MEMORY_IMPORT` 导入 |
 | `TracingConfig` | `OTEL_EXPORTER_OTLP_ENDPOINT` 存在且未 `OTEL_SDK_DISABLED` 时建 `SdkTracerProvider`（BatchSpanProcessor + OTLP/HTTP），注册到 `GlobalOpenTelemetry`，停机 `close()` 刷队列；留空则完全不建 SDK |
 | `SecurityConfig` / `TokenAuthFilter` / `ApiTokenProperties` | 令牌鉴权；无状态；401 JSON |
 | `TradingController` | `/api/trading/state|dates|equity|phases/{id}` 与 `/stream`（SSE）；未知阶段 → 404 |
-| `TradingConfig` | 交易侧全部 Bean；`tradingToolRegistry` / `tradingEngine` 用 `@Bean(defaultCandidate = false)` 避免与聊天侧同类型 bean 冲突；`TradingProperties` 默认 enabled/10s/15min |
+| `TradingConfig` | 交易侧全部 Bean；`tradingToolRegistry` / `tradingEngine` 用 `@Bean(defaultCandidate = false)` 避免与聊天侧同类型 bean 冲突；`TradingProperties` 默认关闭/10s/15min |
 | `TradingScheduler` | `@Scheduled`：盘前 09:25–09:45 探测、午盘 11:35、收盘 15:05、盘中按 `poll-seconds`；单线程阶段 executor + 超时；启动补跑；报价连续失败 3 次退避 60s |
 | `TradingBroadcaster` | 交易 SSE 广播；订阅即发一帧心跳把响应头刷出去；无订阅者时丢弃 |
-| `TradingProperties` | `app.trading.enabled|poll-seconds|phase-timeout-minutes` |
+| `TradingProperties` | `app.trading.enabled` 默认 **false**；`poll-seconds|phase-timeout-minutes` |
+| `QuotaProperties` / `UsageGovernor` | `app.quota.*`：调用方并发、每分钟、每天、问题长度、全局并发、每日模型 token 与联网搜索。分桶键是 principal 名 |
 
 ## 4. 前端（`frontend/`）
 

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.investmentresearch.core.service.CallContext;
 import com.investmentresearch.core.service.EventSink;
 import java.io.IOException;
 import java.util.Map;
@@ -26,11 +27,18 @@ public class SseWriter implements EventSink {
 
     private final SseEmitter emitter;
     private final ObjectMapper json;
+    private final CallContext call;
     private volatile boolean closed;
+    private volatile boolean clientGone;
 
     public SseWriter(SseEmitter emitter, ObjectMapper json) {
+        this(emitter, json, null);
+    }
+
+    public SseWriter(SseEmitter emitter, ObjectMapper json, CallContext call) {
         this.emitter = emitter;
         this.json = json;
+        this.call = call;
     }
 
     @Override
@@ -44,15 +52,25 @@ public class SseWriter implements EventSink {
                     Set.of(
                             new DataWithMediaType(
                                     frame(json, event), MediaType.TEXT_EVENT_STREAM)));
-        } catch (IOException | IllegalStateException clientGone) {
-            // 客户端断开不能中断回答落库（assistant/api.py:220-225 的外层兜底）；
-            // 之后的 send 直接返回，AskService 仍会走完持久化。
+        } catch (IOException | IllegalStateException disconnected) {
+            // 写失败说明客户端已经不在了。AskService 看到 clientGone 后会停掉引擎，
+            // 并撤回还没配上回复的用户消息，避免会话里留下一问无答。
             closed = true;
+            clientGone = true;
         }
     }
 
     @Override
+    public boolean clientGone() {
+        return clientGone;
+    }
+
+    @Override
     public void complete() {
+        // 必须先于 emitter.complete()：容器会同步回调 onCompletion，那时还不能当成断线。
+        if (call != null) {
+            call.markFinished();
+        }
         if (closed) {
             return;
         }

@@ -15,6 +15,9 @@ import com.investmentresearch.core.domain.TraceStep;
 import com.investmentresearch.core.port.CompanyDirectory;
 import com.investmentresearch.core.port.ConversationRepository;
 import com.investmentresearch.core.port.RunStore;
+import com.investmentresearch.core.quota.QuotaExceeded;
+import com.investmentresearch.core.quota.QuotaLimits;
+import com.investmentresearch.core.quota.UsageGovernor;
 import com.investmentresearch.core.run.RunRecord;
 import com.investmentresearch.core.run.RunSummary;
 import java.time.Clock;
@@ -25,6 +28,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class AskServiceTest {
@@ -209,7 +215,7 @@ class AskServiceTest {
     }
 
     @Test
-    void sink_that_throws_on_send_still_persists_answer() {
+    void client_disconnect_before_the_engine_leaves_no_conversation() {
         engine.result = answer();
         ThrowingSink sink = new ThrowingSink();
 
@@ -217,10 +223,142 @@ class AskServiceTest {
                 .doesNotThrowAnyException();
 
         assertThat(sink.attempts).isEqualTo(1);
-        List<StoredMessage> stored = repository.stored(1L);
-        assertThat(stored).extracting(StoredMessage::role).containsExactly("user", "assistant");
-        assertThat(stored.get(1).payload()).containsKey("raw");
-        assertThat(repository.usages).containsKey(1L);
+        assertThat(engine.calls).isZero();
+        assertThat(repository.conversations).isEmpty();
+        assertThat(repository.usages).isEmpty();
+        assertThat(runStore.written).isEmpty();
+    }
+
+    @Test
+    void client_disconnect_mid_run_drops_the_unpaired_user_message() {
+        engine.result = answer();
+        engine.deltas = List.of("还没写完");
+        long existing = seed("东鹏饮料 · 上一轮", "605499", "东鹏饮料");
+        repository.append(existing, "user", new LinkedHashMap<>(Map.of("text", "旧问题")));
+        repository.append(existing, "assistant", new LinkedHashMap<>(Map.of("text", "旧回答")));
+
+        service().ask(existing, "东鹏饮料再看一眼", new DisconnectOnText());
+
+        assertThat(repository.stored(existing))
+                .extracting(StoredMessage::role)
+                .containsExactly("user", "assistant");
+        assertThat(repository.stored(existing).get(0).payload()).containsEntry("text", "旧问题");
+        assertThat(engine.calls).isEqualTo(1);
+        assertThat(repository.usages).isEmpty();
+    }
+
+    @Test
+    void client_disconnect_flag_stops_a_blocked_engine_and_drops_the_new_conversation()
+            throws Exception {
+        CountDownLatch inside = new CountDownLatch(1);
+        AtomicBoolean sawCancel = new AtomicBoolean();
+        AssistantEngine blocking =
+                new AssistantEngine() {
+                    @Override
+                    public AskResult ask(
+                            long conversationId,
+                            String code,
+                            String name,
+                            String question,
+                            StreamListener listener) {
+                        inside.countDown();
+                        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                        while (!RunCancellation.cancelled()) {
+                            if (System.nanoTime() > deadline) {
+                                throw new AssertionError("没有在超时前取消");
+                            }
+                            Thread.onSpinWait();
+                        }
+                        sawCancel.set(true);
+                        throw new ClientDisconnected();
+                    }
+
+                    @Override
+                    public void deleteSession(long conversationId) {}
+                };
+        CallContext call = new CallContext("api-token");
+        Thread worker =
+                new Thread(
+                        () ->
+                                new AskService(
+                                                repository,
+                                                blocking,
+                                                router,
+                                                meter,
+                                                runStore,
+                                                clock,
+                                                UsageGovernor.unlimited())
+                                        .ask(null, "东鹏饮料的营收怎么样", new CapturingSink(), call),
+                        "disconnect-test");
+        worker.start();
+        assertThat(inside.await(5, TimeUnit.SECONDS)).isTrue();
+
+        call.markClientGone();
+        worker.join(5_000);
+
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(sawCancel).isTrue();
+        assertThat(repository.conversations).isEmpty();
+    }
+
+    @Test
+    void daily_limit_is_a_user_facing_error_and_stays_keyed_by_caller() {
+        UsageGovernor governor =
+                new UsageGovernor(
+                        new QuotaLimits(4_000, 0, 0, 1, 0, 0, 0),
+                        Clock.fixed(Instant.parse("2026-12-01T02:00:00Z"), UsageGovernor.ZONE));
+        AskService limited = service(governor);
+        engine.result = answer();
+
+        CapturingSink first = new CapturingSink();
+        limited.ask(null, "东鹏饮料的营收怎么样", first, new CallContext("user-a"));
+        assertThat(types(first)).contains("done");
+
+        CapturingSink second = new CapturingSink();
+        limited.ask(null, "东鹏饮料的毛利率", second, new CallContext("user-a"));
+        assertThat(types(second)).containsExactly("error");
+        assertThat(second.events.get(0)).containsEntry("text", UsageGovernor.DAILY_ASKS);
+        assertThat(engine.calls).isEqualTo(1);
+        assertThat(repository.conversations).hasSize(1);
+
+        CapturingSink other = new CapturingSink();
+        limited.ask(null, "贵州茅台怎么样", other, new CallContext("user-b"));
+        assertThat(types(other)).contains("done");
+        assertThat(engine.calls).isEqualTo(2);
+    }
+
+    @Test
+    void exhausted_model_budget_stops_before_the_engine() {
+        UsageGovernor governor =
+                new UsageGovernor(
+                        new QuotaLimits(0, 0, 0, 0, 0, 100, 0),
+                        Clock.fixed(Instant.parse("2026-12-01T02:00:00Z"), UsageGovernor.ZONE));
+        governor.recordModelTokens(100);
+        CapturingSink sink = new CapturingSink();
+
+        service(governor)
+                .ask(null, "东鹏饮料的营收怎么样", sink, new CallContext("api-token"));
+
+        assertThat(types(sink)).containsExactly("error");
+        assertThat(sink.events.get(0)).containsEntry("text", UsageGovernor.MODEL_BUDGET);
+        assertThat(engine.calls).isZero();
+        assertThat(repository.conversations).isEmpty();
+    }
+
+    @Test
+    void budget_hit_during_the_run_is_stored_without_the_failure_prefix() {
+        engine.failure = new QuotaExceeded(UsageGovernor.MODEL_BUDGET);
+        CapturingSink sink = new CapturingSink();
+
+        service().ask(null, "东鹏饮料的营收怎么样", sink);
+
+        assertThat(sink.events.get(sink.events.size() - 1))
+                .containsEntry("text", UsageGovernor.MODEL_BUDGET);
+        assertThat(repository.stored(1L))
+                .extracting(StoredMessage::role)
+                .containsExactly("user", "error");
+        assertThat(repository.stored(1L).get(1).payload())
+                .containsEntry("text", UsageGovernor.MODEL_BUDGET);
     }
 
     @Test
@@ -284,7 +422,11 @@ class AskServiceTest {
     }
 
     private AskService service() {
-        return new AskService(repository, engine, router, meter, runStore, clock);
+        return service(UsageGovernor.unlimited());
+    }
+
+    private AskService service(UsageGovernor governor) {
+        return new AskService(repository, engine, router, meter, runStore, clock, governor);
     }
 
     private long seed(String title, String code, String name) {
@@ -335,6 +477,19 @@ class AskServiceTest {
         public void complete() {
             completes++;
         }
+    }
+
+    /** 状态帧先放行，正文一来就断开，用来覆盖「用户消息已经写入」之后的撤回。 */
+    private static final class DisconnectOnText implements EventSink {
+        @Override
+        public void send(Map<String, Object> event) {
+            if ("text".equals(event.get("type"))) {
+                throw new IllegalStateException("client disconnected");
+            }
+        }
+
+        @Override
+        public void complete() {}
     }
 
     private static final class ThrowingSink implements EventSink {
@@ -483,6 +638,15 @@ class AskServiceTest {
             List<StoredMessage> messages = byConversation.get(conversationId);
             messages.add(new StoredMessage(role, payload));
             return messages.size();
+        }
+
+        @Override
+        public void deleteMessage(long conversationId, int seq) {
+            List<StoredMessage> messages = byConversation.get(conversationId);
+            if (messages == null || seq < 1 || seq > messages.size()) {
+                return;
+            }
+            messages.remove(seq - 1);
         }
 
         @Override

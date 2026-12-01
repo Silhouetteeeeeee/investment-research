@@ -81,7 +81,7 @@
 | 3 | `APP_API_TOKEN` 只校验非空 + ASCII，不校验最小长度 | `ApiTokenProperties`；`.env.example` 说 ≥32 | 部署时用 `openssl rand -hex 32`；代码层可补长度校验 |
 | 4 | 管理端口 8081 只听回环且只暴露 health | `application.yml` | 保持；不要在 compose 里发布 |
 | 5 | `XQ_TOKEN` 通过 compose 注入但无人使用 | 见 §1 #4 | 要么删，要么实现，避免「以为配了就生效」 |
-| 6 | 无速率限制；审计日志已补（`/api/**` 单行 JSON 写 `var/logs/audit.log`） | `AuditLogFilter`；代码中无速率限制 | 单用户场景可接受；公网暴露前评估限流 |
+| 6 | 限额与每日预算已加（调用方并发/每分钟/每天、全局并发、问题长度、模型 token、联网搜索）。计数在进程内存，重启清零；审计日志仍是 `/api/**` 单行 JSON | `UsageGovernor`、`AskController`、`AuditLogFilter` | 公网多用户前再评估是否要把计数落到磁盘 |
 | 7 | 运行原文与消息 payload 含原始上游数据，可能含敏感信息 | `var/runs`、`message.payload_json` | 备份/导出时注意脱敏 |
 
 ## 4. 文档与配置不一致

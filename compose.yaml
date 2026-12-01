@@ -12,6 +12,8 @@ services:
       APP_API_TOKEN: ${APP_API_TOKEN:?APP_API_TOKEN 未设置，请先写进 .env}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       BAIDU_API_KEY: ${BAIDU_API_KEY}
+      # 模拟盘默认关闭。要跑盘前/盘中/收盘才在 .env 里设 true。
+      APP_TRADING_ENABLED: ${APP_TRADING_ENABLED:-false}
       XQ_TOKEN: ${XQ_TOKEN}
       APP_DATA_DIR: /app/var
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
