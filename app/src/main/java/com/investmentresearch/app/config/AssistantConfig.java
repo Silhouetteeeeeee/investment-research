@@ -78,6 +78,8 @@ import com.investmentresearch.core.tool.ValuationTool;
 import com.investmentresearch.core.tool.WebSearchTool;
 import java.nio.file.Path;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -85,7 +87,9 @@ import org.springframework.core.env.Environment;
 /** Wires the assistant graph over the already-scanned data adapters. */
 @Configuration
 public class AssistantConfig {
-    private static final String MISSING_KEY = "请先设置环境变量 DEEPSEEK_API_KEY";
+    private static final Logger LOG = LoggerFactory.getLogger(AssistantConfig.class);
+    /** 给页面看的说明：不写环境变量名，也不写密钥。 */
+    public static final String MISSING_KEY = "服务还没准备好，请稍后再试。若一直如此，请联系管理员。";
 
     @Bean
     public ToolSchemas toolSchemas() {
@@ -201,7 +205,8 @@ public class AssistantConfig {
             ToolRegistry tools, AgentProperties properties, Environment environment) {
         String apiKey = environment.getProperty("DEEPSEEK_API_KEY");
         if (apiKey == null || apiKey.isBlank()) {
-            // 缺 key 不能拖垮容器；保留原因供 /api/ask 回「助手不可用」。
+            // 缺密钥不能拖垮容器。页面只看到 MISSING_KEY，日志也不写变量名或密钥值。
+            LOG.warn("模型密钥未配置，问答以不可用模式启动");
             return new UnavailableEngine(MISSING_KEY);
         }
         return AgentFactory.create(tools, properties, apiKey);
@@ -217,7 +222,7 @@ public class AssistantConfig {
         return new AskService(repository, engine, router, meter, runStore);
     }
 
-    /** 缺 DEEPSEEK_API_KEY 时的占位引擎；reason 只含变量名，不含密钥值。 */
+    /** 模型密钥没配时的占位引擎。reason 给使用者看，不含环境变量名，也不含密钥值。 */
     public static final class UnavailableEngine implements AssistantEngine {
         private final String reason;
 

@@ -67,4 +67,17 @@ class TradingExperienceTest {
 
         assertThat(experience.read()).isEqualTo("原内容");
     }
+
+    @Test
+    void clear_removes_the_note_and_its_backup() throws IOException {
+        TradingExperience experience = experience();
+        experience.save("第一版");
+        experience.save("第二版");
+
+        experience.clear();
+
+        assertThat(experience.read()).isEmpty();
+        assertThat(experience.file()).doesNotExist();
+        assertThat(dir.resolve("trading").resolve("experience.md.bak")).doesNotExist();
+    }
 }

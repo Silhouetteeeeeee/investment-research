@@ -1,28 +1,38 @@
 package com.investmentresearch.app.api;
 
+import com.investmentresearch.app.config.UiProperties;
 import com.investmentresearch.core.tool.ToolRegistry;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** System and per-tool metrics for the in-page monitor. Read-only and authenticated like /api/**. */
+/**
+ * 进程 CPU、内存和工具耗时。默认不对外：没打开管理员开关时直接 404，页面上也不出现入口。
+ * 打开后仍要带原来的访问口令。
+ */
 @RestController
 public class MetricsController {
     private final ToolRegistry tools;
+    private final boolean admin;
 
-    public MetricsController(ToolRegistry tools) {
+    public MetricsController(ToolRegistry tools, UiProperties ui) {
         this.tools = tools;
+        this.admin = ui.admin();
     }
 
     @GetMapping("/api/metrics")
-    public Map<String, Object> metrics() {
+    public ResponseEntity<Map<String, Object>> metrics() {
+        if (!admin) {
+            return ResponseEntity.notFound().build();
+        }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("system", system());
         body.put("tools", tools.metrics().snapshot());
-        return body;
+        return ResponseEntity.ok(body);
     }
 
     private static Map<String, Object> system() {

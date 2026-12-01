@@ -130,8 +130,9 @@ class WebSearchAdapterTest {
         ToolResult result = adapter(null, null).search("茅台", 5);
 
         assertFalse(result.ok());
-        assertTrue(result.error().contains("BAIDU_API_KEY"));
-        assertTrue(result.error().contains("DEEPSEEK_API_KEY"));
+        assertTrue(result.error().contains("搜索通道未开通"));
+        assertFalse(result.error().contains("BAIDU_API_KEY"));
+        assertFalse(result.error().contains("DEEPSEEK_API_KEY"));
         server.verify(0, postRequestedFor(urlEqualTo("/baidu")));
     }
 }

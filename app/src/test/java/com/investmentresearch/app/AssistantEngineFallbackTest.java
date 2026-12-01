@@ -36,6 +36,7 @@ class AssistantEngineFallbackTest {
     void missing_key_yields_the_unavailable_engine() {
         assertThat(engine).isInstanceOf(AssistantConfig.UnavailableEngine.class);
         assertThat(((AssistantConfig.UnavailableEngine) engine).reason())
-                .isEqualTo("请先设置环境变量 DEEPSEEK_API_KEY");
+                .isEqualTo(AssistantConfig.MISSING_KEY)
+                .doesNotContain("DEEPSEEK_API_KEY");
     }
 }

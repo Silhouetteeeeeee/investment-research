@@ -24,7 +24,7 @@
 TokenAuthFilter.doFilterInternal                     app/security/TokenAuthFilter.java
   → SecurityConfig 的 chain（无状态，/api/** 需认证）
   → AskController.ask(@RequestBody AskRequest)       app/api/AskController.java
-      · 空问题 → 400 {"error":"empty question"}
+      · 空问题 → 400 {"error":"请先输入问题"}
       · new SseEmitter(600_000)
       · askExecutor.submit(() -> stream(...))        app/api/ApiConfig.java（虚拟线程）
   → AskService.ask(conversationId, question, sink)   core/service/AskService.java:60

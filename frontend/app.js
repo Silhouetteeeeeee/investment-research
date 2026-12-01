@@ -12,16 +12,87 @@ const MAX_SOURCE_ROWS = 6;
 const MIN_RATIO = 22;
 const MAX_RATIO = 78;
 const TOKEN_KEY = "ir_token";
+const TOKEN_NOTE = "这是进入本助手的口令，由管理员提供。口令只保存在这台浏览器里，用来证明你有权使用，不会写进对话。换一台设备需要重新输入。";
 
-// 访问令牌只存在浏览器本地，随请求头发送；401 时问一次并重试一次，不再循环
-function askToken() {
-  const entered = window.prompt("请输入访问令牌");
-  if (!entered) return null;
-  const token = entered.trim();
-  if (!token) return null;
-  localStorage.setItem(TOKEN_KEY, token);
-  return token;
+// 口令框是页面上的静态节点，不进 Vue。账户登录会另做，这里只把现有口令问得清楚一点。
+// 并行 401 共用同一次询问，避免连弹两次。
+let tokenRequest = null;
+let tokenDeclined = false;
+
+function notifyTokenChanged() {
+  window.dispatchEvent(new Event("token-changed"));
 }
+
+function askToken(message) {
+  if (tokenRequest) return tokenRequest;
+  tokenDeclined = false;
+  tokenRequest = new Promise((resolve) => {
+    const root = document.getElementById("token-dialog");
+    const form = document.getElementById("token-form");
+    const input = document.getElementById("token-input");
+    const note = document.getElementById("token-note");
+    const error = document.getElementById("token-error");
+    const cancel = document.getElementById("token-cancel");
+    if (!root || !form || !input) {
+      tokenRequest = null;
+      resolve(null);
+      return;
+    }
+    if (note) note.textContent = message || TOKEN_NOTE;
+    if (error) error.hidden = true;
+    input.value = "";
+    root.hidden = false;
+    input.focus();
+
+    function finish(value) {
+      form.removeEventListener("submit", onSubmit);
+      cancel.removeEventListener("click", onCancel);
+      document.removeEventListener("keydown", onKey);
+      root.hidden = true;
+      tokenRequest = null;
+      resolve(value);
+      notifyTokenChanged();
+    }
+    function onSubmit(event) {
+      event.preventDefault();
+      const token = input.value.trim();
+      if (!token) {
+        if (error) {
+          error.hidden = false;
+          error.textContent = "请输入口令";
+        }
+        return;
+      }
+      localStorage.setItem(TOKEN_KEY, token);
+      finish(token);
+    }
+    function onCancel() {
+      tokenDeclined = true;
+      finish(null);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCancel();
+      }
+    }
+    form.addEventListener("submit", onSubmit);
+    cancel.addEventListener("click", onCancel);
+    document.addEventListener("keydown", onKey);
+  });
+  return tokenRequest;
+}
+
+document.getElementById("token-clear")?.addEventListener("click", () => {
+  localStorage.removeItem(TOKEN_KEY);
+  const input = document.getElementById("token-input");
+  const note = document.getElementById("token-note");
+  const error = document.getElementById("token-error");
+  if (input) input.value = "";
+  if (note) note.textContent = "已从这台浏览器清除口令。需要继续使用时再输入。";
+  if (error) error.hidden = true;
+  notifyTokenChanged();
+});
 
 async function apiFetch(url, options = {}) {
   const opts = { ...options, headers: { ...(options.headers || {}) } };
@@ -29,15 +100,52 @@ async function apiFetch(url, options = {}) {
   if (sent) opts.headers.Authorization = `Bearer ${sent}`;
   let response = await fetch(url, opts);
   if (response.status === 401) {
-    // 并行请求会同时 401；先看别的请求是否已经问到并保存了新的令牌，避免连续弹两次
     const stored = localStorage.getItem(TOKEN_KEY);
-    const fresh = stored && stored !== sent ? stored : askToken();
+    let fresh = stored && stored !== sent ? stored : null;
+    // 用户点了取消就别在每个请求上再弹一次，侧栏「输入口令」可以重新打开。
+    if (!fresh && !tokenDeclined) {
+      if (stored) localStorage.removeItem(TOKEN_KEY);
+      fresh = await askToken(sent ? "口令不正确，请重新输入。口令只保存在这台浏览器里。" : "");
+    }
     if (fresh) {
       opts.headers.Authorization = `Bearer ${fresh}`;
       response = await fetch(url, opts);
     }
   }
   return response;
+}
+
+// 接口里偶尔还有英文机器码。页面上改成中文，已经是中文的原文照显示。
+function friendlyText(text, fallback) {
+  const known = {
+    unauthorized: "需要正确的访问口令才能继续",
+    "not found": "没有找到对应的内容",
+    "missing source_id": "缺少来源编号",
+    "unknown section": "没有这个档案栏目",
+    "unknown code": "没有找到这只股票",
+    "empty question": "请先输入问题",
+  };
+  if (!text) return fallback;
+  if (known[text]) return known[text];
+  if (/[A-Za-z]{4,}/.test(text) && !/[\u4e00-\u9fff]/.test(text)) return fallback;
+  return text;
+}
+
+async function errorMessage(response, fallback) {
+  try {
+    const body = await response.clone().json();
+    if (body && typeof body.error === "string") return friendlyText(body.error, fallback);
+  } catch (error) { /* 不是 JSON 就用兜底文案 */ }
+  if (response.status === 401) return "需要正确的访问口令才能继续";
+  return fallback;
+}
+
+function friendlyThrown(error, fallback) {
+  const message = (error && error.message) || "";
+  if (!message || /failed to fetch|networkerror|network error|load failed|http \d+/i.test(message)) {
+    return fallback;
+  }
+  return friendlyText(message, fallback);
 }
 
 function escapeAttr(value) {
@@ -507,7 +615,9 @@ const ChatPane = {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversation_id: this.cid, question }),
         });
-        if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok || !response.body) {
+          throw new Error(await errorMessage(response, "发送失败，请稍后再试"));
+        }
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -575,7 +685,7 @@ const ChatPane = {
           }
         }
       } catch (error) {
-        this.messages.push({ role: "error", text: `连接失败：${error.message || error}` });
+        this.messages.push({ role: "error", text: friendlyThrown(error, "连接中断，请稍后再试") });
       } finally {
         this.busy = false;
         this.phase = "idle";
@@ -1258,6 +1368,12 @@ createApp({
       metrics: null,
       metricsError: "",
       metricsTimer: null,
+      admin: false,
+      hasToken: Boolean(localStorage.getItem(TOKEN_KEY)),
+      privacyOpen: false,
+      privacyBusy: false,
+      privacyMessage: "",
+      privacyConfirm: false,
       // 交易页：trading 是 /api/trading/state 的完整快照，阶段详情按需缓存
       tradingOpen: false,
       tradingLoading: false,
@@ -1314,7 +1430,7 @@ createApp({
       return text.length > 12000 ? `${text.slice(0, 12000)}\n…（已截断）` : text;
     },
     klineOpen() {
-      return Boolean(this.kline.code) && !this.sourceView && !this.archiveOpen && !this.metricsOpen && !this.tradingOpen;
+      return Boolean(this.kline.code) && !this.sourceView && !this.archiveOpen && !this.metricsOpen && !this.tradingOpen && !this.privacyOpen;
     },
     archiveCodes() {
       return this.archiveList.map((item) => item.code);
@@ -1485,6 +1601,7 @@ createApp({
     openArchive(code = "") {
       this.closeSource();
       this.closeMetrics();
+      this.privacyOpen = false;
       this.archiveOpen = true;
       if (!this.archiveList.length) this.loadArchives();
       if (code) {
@@ -1513,8 +1630,10 @@ createApp({
 
     // ---------------- 系统监控 ----------------
     openMetrics() {
+      if (!this.admin) return;
       this.closeSource();
       this.archiveOpen = false;
+      this.privacyOpen = false;
       this.metricsOpen = true;
       this.loadMetrics();
       this.stopMetricsTimer();
@@ -1523,6 +1642,77 @@ createApp({
     closeMetrics() {
       this.metricsOpen = false;
       this.stopMetricsTimer();
+    },
+
+    async loadUi() {
+      try {
+        const response = await apiFetch("/api/ui");
+        if (!response.ok) return;
+        const body = await response.json();
+        this.admin = Boolean(body && body.admin);
+      } catch (error) { /* 判断不了就保持监控入口隐藏 */ }
+    },
+    openPrivacy() {
+      this.closeSource();
+      this.archiveOpen = false;
+      this.closeMetrics();
+      this.closeTrading();
+      this.privacyOpen = true;
+      this.privacyConfirm = false;
+      this.privacyMessage = "";
+    },
+    closePrivacy() {
+      this.privacyOpen = false;
+      this.privacyConfirm = false;
+    },
+    login() {
+      askToken("");
+    },
+    logout() {
+      localStorage.removeItem(TOKEN_KEY);
+      this.hasToken = false;
+      askToken("已从这台浏览器清除口令。需要继续使用时再输入。");
+    },
+    async exportMine() {
+      this.privacyBusy = true;
+      this.privacyMessage = "";
+      try {
+        const response = await apiFetch("/api/privacy/export");
+        if (!response.ok) {
+          this.privacyMessage = await errorMessage(response, "导出失败，请稍后再试");
+          return;
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "my-data.json";
+        link.click();
+        URL.revokeObjectURL(url);
+        this.privacyMessage = "已开始下载。文件里是对话、研究档案和模拟盘记录，不含行情缓存。";
+      } catch (error) {
+        this.privacyMessage = friendlyThrown(error, "导出失败，请稍后再试");
+      } finally {
+        this.privacyBusy = false;
+      }
+    },
+    async deleteMine() {
+      this.privacyBusy = true;
+      this.privacyMessage = "";
+      try {
+        const response = await apiFetch("/api/privacy/delete", { method: "POST" });
+        if (!response.ok) {
+          this.privacyMessage = await errorMessage(response, "删除失败，请稍后再试");
+          return;
+        }
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(SPLIT_KEY);
+        this.privacyMessage = "已删除。正在回到空白页…";
+        setTimeout(() => window.location.reload(), 600);
+      } catch (error) {
+        this.privacyMessage = friendlyThrown(error, "删除失败，请稍后再试");
+        this.privacyBusy = false;
+      }
     },
     stopMetricsTimer() {
       if (this.metricsTimer) {
@@ -1554,6 +1744,7 @@ createApp({
       this.closeSource();
       this.archiveOpen = false;
       this.closeMetrics();
+      this.privacyOpen = false;
       this.tradingOpen = true;
       this.tradingDate = "";
       this.tradingPhaseId = null;
@@ -2160,7 +2351,7 @@ createApp({
         .then(async (response) => {
           if (!response.ok) {
             const body = await response.json().catch(() => ({}));
-            throw new Error(body.error || `HTTP ${response.status}`);
+            throw new Error(friendlyText(body.error, "日线加载失败"));
           }
           return response.json();
         })
@@ -2172,7 +2363,7 @@ createApp({
         .catch((error) => {
           if (seq !== this.klineSeq) return;
           this.kline.loading = false;
-          this.kline.error = error.message || "日线加载失败";
+          this.kline.error = friendlyThrown(error, "日线加载失败");
         });
     },
     onLeftState(state) {
@@ -2207,13 +2398,19 @@ createApp({
     this.onEscape = (event) => {
       if (event.key === "Escape") this.closeSource();
     };
+    this.onTokenChanged = () => {
+      this.hasToken = Boolean(localStorage.getItem(TOKEN_KEY));
+    };
     window.addEventListener("keydown", this.onEscape);
+    window.addEventListener("token-changed", this.onTokenChanged);
   },
   beforeUnmount() {
     window.removeEventListener("keydown", this.onEscape);
+    window.removeEventListener("token-changed", this.onTokenChanged);
   },
   async mounted() {
     this.splitRatio = Number(localStorage.getItem(RATIO_KEY)) || 52;
+    await this.loadUi();
     await this.refresh();
     const left = Number(localStorage.getItem(STORAGE_KEY));
     if (left) this.$refs.leftPane.open(left);

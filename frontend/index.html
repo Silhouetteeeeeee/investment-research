@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>投资助手</title>
 <!-- 改样式或脚本后把 v 加一，避免浏览器继续用旧缓存 -->
-<link rel="stylesheet" href="/styles.css?v=20261107a" />
+<link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
 <div class="boot" id="boot" role="dialog" aria-label="启动动画">
@@ -14,9 +14,25 @@
   <div class="boot-ui">
     <div class="boot-title">Investment Research</div>
     <div class="boot-bar"><div class="boot-fill" id="boot-fill"></div></div>
-    <div class="boot-hint" id="boot-hint">正在准备界面…</div>
+    <div class="boot-hint" id="boot-hint">按 Esc 或点左下角跳过</div>
   </div>
+  <button class="boot-dismiss" id="boot-dismiss" type="button">跳过</button>
   <button class="boot-sound" id="boot-sound" type="button" title="点一下打开声音" aria-label="打开影片声音">🔇</button>
+</div>
+<script src="/boot.js?v=20261201a"></script>
+<div class="token-dialog" id="token-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="token-title">
+  <form class="token-card" id="token-form">
+    <h2 id="token-title">输入访问口令</h2>
+    <p id="token-note">这是进入本助手的口令，由管理员提供。口令只保存在这台浏览器里，用来证明你有权使用，不会写进对话。换一台设备需要重新输入。</p>
+    <label class="token-label" for="token-input">访问口令</label>
+    <input id="token-input" class="token-input" type="password" autocomplete="off" spellcheck="false" />
+    <p class="token-error" id="token-error" hidden></p>
+    <div class="token-actions">
+      <button class="token-primary" type="submit">进入</button>
+      <button class="token-ghost" id="token-clear" type="button">清除已保存的口令</button>
+      <button class="token-ghost" id="token-cancel" type="button">取消</button>
+    </div>
+  </form>
 </div>
 <div id="app" v-cloak>
 <div
@@ -31,7 +47,7 @@
     <button class="archive-entry" @click="openArchive()">
       <span>研究档案</span><span class="count">{{ archiveList.length }}</span>
     </button>
-    <button class="archive-entry" @click="openMetrics()">
+    <button class="archive-entry" v-if="admin" @click="openMetrics()">
       <span>系统监控</span>
     </button>
     <button class="archive-entry" @click="openTrading()">
@@ -66,12 +82,17 @@
     <div class="side-foot">
       <p>回答里的 <span class="inline-cite">[n]</span> 对应来源角标，悬停看明细，点击看完整来源。</p>
       <p>拖动最近对话到右侧，或点「分屏」，两边各自滚动、互不影响。</p>
+      <div class="side-actions">
+        <button type="button" class="text-btn" @click="openPrivacy">隐私说明</button>
+        <button type="button" class="text-btn" v-if="hasToken" @click="logout">退出</button>
+        <button type="button" class="text-btn" v-else @click="login">输入口令</button>
+      </div>
       <p class="proto">Vue 3 · Java 服务</p>
     </div>
   </aside>
 
   <main class="main" @dragover.prevent @drop.prevent="onDrop">
-    <div class="panes" ref="panes" v-show="!archiveOpen && !metricsOpen && !tradingOpen">
+    <div class="panes" ref="panes" v-show="!archiveOpen && !metricsOpen && !tradingOpen && !privacyOpen">
       <chat-pane
         ref="leftPane"
         :style="leftStyle"
@@ -314,6 +335,37 @@
           </table>
           <div class="side-empty" v-if="!sortedTools.length">还没有工具调用记录</div>
         </div>
+      </div>
+    </section>
+
+    <section class="archive-view privacy-view" v-if="privacyOpen">
+      <header class="archive-head">
+        <button class="archive-back" type="button" @click="closePrivacy">← 返回对话</button>
+        <span class="archive-title">隐私说明</span>
+      </header>
+      <div class="privacy-body">
+        <p>这个助手把数据留在你正在使用的这台服务上，用来记住对话和研究结论。下面是它保存了什么，以及你可以怎么带走或清掉。</p>
+        <h3>会保存的内容</h3>
+        <ul>
+          <li>你的问题和助手的回答。</li>
+          <li>研究档案里的事实、假设、结论和变化。</li>
+          <li>模拟盘的持仓、复盘和经验笔记。</li>
+          <li>访问口令只存在这台浏览器里，不会写进上面的记录。退出会把它清掉。</li>
+        </ul>
+        <h3>不会当成你的个人数据</h3>
+        <p>行情、财报、公告这类公开市场数据的缓存会留下来，避免下次整库重抓。导出和删除都不包含它们。</p>
+        <div class="privacy-actions">
+          <button class="token-primary" type="button" :disabled="privacyBusy" @click="exportMine">导出我的数据</button>
+          <button class="token-danger" type="button" :disabled="privacyBusy" @click="privacyConfirm = true">删除我的全部数据</button>
+        </div>
+        <div class="privacy-confirm" v-if="privacyConfirm">
+          <p>将删除对话、研究档案、模拟盘记录和经验笔记，而且不能恢复。行情缓存会保留。</p>
+          <div class="privacy-actions">
+            <button class="token-danger" type="button" :disabled="privacyBusy" @click="deleteMine">确认删除</button>
+            <button class="token-ghost" type="button" :disabled="privacyBusy" @click="privacyConfirm = false">取消</button>
+          </div>
+        </div>
+        <p class="privacy-message" v-if="privacyMessage">{{ privacyMessage }}</p>
       </div>
     </section>
 
@@ -929,7 +981,6 @@
 <script src="/assets/vue.global.prod.js"></script>
 <script src="/assets/marked.umd.js"></script>
 <script src="/assets/purify.min.js"></script>
-<script src="/boot.js?v=20261029c"></script>
-<script src="/app.js?v=20261107c"></script>
+<script src="/app.js?v=20261201a"></script>
 </body>
 </html>

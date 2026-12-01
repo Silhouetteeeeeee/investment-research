@@ -88,4 +88,19 @@ public final class TradingExperience {
         }
         return updatedAt();
     }
+
+    /** 用户要求删除自己的数据时，正文和上一版备份一起去掉。目录留着，下次写入还会用。 */
+    public void clear() {
+        deleteIfExists(file());
+        deleteIfExists(dir.resolve("experience.md.bak"));
+        deleteIfExists(dir.resolve("experience.md.tmp"));
+    }
+
+    private static void deleteIfExists(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException error) {
+            throw new UncheckedIOException("删除交易经验失败：" + path, error);
+        }
+    }
 }

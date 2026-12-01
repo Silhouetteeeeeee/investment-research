@@ -7,7 +7,7 @@
 | 配置来源 | 文件/位置 | 说明 |
 | --- | --- | --- |
 | Spring 配置 | `app/src/main/resources/application.yml` | 主配置，所有 `spring.*` 项 |
-| 环境变量 | `APP_API_TOKEN`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR`、`APP_SKILLS_DIR`、`APP_MEMORY_IMPORT`、`OTEL_*` | 通过 `${...}` 注入 `application.yml` 或 `Environment`/`@Value` 读取 |
+| 环境变量 | `APP_API_TOKEN`、`APP_UI_ADMIN`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR`、`APP_SKILLS_DIR`、`APP_MEMORY_IMPORT`、`OTEL_*` | 通过 `${...}` 注入 `application.yml` 或 `Environment`/`@Value` 读取 |
 | 上游地址 | `app.datacenter-url`、`app.announcement-url`、`app.finance-url`、`app.f10-profile-url`、`app.f10-segments-url`、`app.stock-list-url` | **默认值写在适配器的 `@Value("${app.xxx-url:<默认URL>}")` 里，`application.yml` 没有这几项**；可用同名环境变量/系统属性覆盖（relaxed binding） |
 | MyBatis-Plus | `application.yml` 的 `mybatis-plus.*` | 下划线转驼峰、主键 `auto` |
 | Compose | `compose.yaml` + `.env` | 容器环境变量、卷、端口 |
@@ -18,6 +18,7 @@
 | 变量 | 必填 | 默认值 | 作用 | 代码位置 |
 | --- | --- | --- | --- | --- |
 | `APP_API_TOKEN` | 是 | 无（缺失/空白 → 启动失败 `APP_API_TOKEN 未配置`） | 页面与 `/api/**` 的访问令牌，`Authorization: Bearer <token>` | `app/.../security/ApiTokenProperties.java` |
+| `APP_UI_ADMIN` | 否 | `false` | 为 `true` 时页面显示「系统监控」，并开放 `/api/metrics`。默认关闭，避免把主机 CPU / 内存暴露给打开页面的人 | `application.yml` → `app.ui.admin`；`UiProperties`、`MetricsController` |
 | `DEEPSEEK_API_KEY` | 运行时需要 | 空 | 模型调用密钥；为空时应用照常启动，但引擎换成 `UnavailableEngine`，`/api/ask` 返回错误事件 | `app/.../config/AssistantConfig.java`（`MISSING_KEY`） |
 | `BAIDU_API_KEY` | 否 | 空 | 百度千帆 AI 搜索密钥，`web_search` 优先使用（每日 100 次免费）；为空或调用失败时回落 `DEEPSEEK_API_KEY`（DeepSeek Search 按次计费） | `data/.../config/SearchConfig.java` |
 | `XQ_TOKEN` | 否 | 无 | 设计文档中的雪球 `xq_a_token`。**当前 Java 代码没有任何地方读取它**（见 §9） | 仅 `.env.example`、`compose.yaml`、`README.md` 出现 |

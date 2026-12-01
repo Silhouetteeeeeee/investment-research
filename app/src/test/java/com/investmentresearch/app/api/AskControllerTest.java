@@ -85,7 +85,7 @@ class AskControllerTest {
                                 .content("{\"question\":\"  \"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.error").value("empty question"));
+                .andExpect(jsonPath("$.error").value("请先输入问题"));
     }
 
     @Test

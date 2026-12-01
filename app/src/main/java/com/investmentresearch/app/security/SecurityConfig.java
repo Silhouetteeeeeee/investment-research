@@ -5,7 +5,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -17,6 +19,23 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableWebSecurity
 @EnableConfigurationProperties(ApiTokenProperties.class)
 public class SecurityConfig {
+    /**
+     * 页面是同源静态文件。Vue 运行时编译模板要用 Function 构造器，所以脚本源放行 unsafe-eval；
+     * 没有内联脚本。样式通过样式表和脚本改 CSSOM，不放行 unsafe-inline。
+     */
+    public static final String CONTENT_SECURITY_POLICY =
+            "default-src 'self'; "
+                    + "script-src 'self' 'unsafe-eval'; "
+                    + "style-src 'self'; "
+                    + "img-src 'self' data: blob: https:; "
+                    + "font-src 'self' data:; "
+                    + "connect-src 'self'; "
+                    + "media-src 'self'; "
+                    + "object-src 'none'; "
+                    + "base-uri 'self'; "
+                    + "frame-ancestors 'none'; "
+                    + "form-action 'self'";
+
     private static final String[] PUBLIC_PATHS = {
         "/health",
         "/",
@@ -38,6 +57,15 @@ public class SecurityConfig {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
+                .headers(
+                        headers ->
+                                headers.contentSecurityPolicy(
+                                                csp ->
+                                                        csp.policyDirectives(
+                                                                CONTENT_SECURITY_POLICY))
+                                        .addHeaderWriter(
+                                                new StaticHeadersWriter(
+                                                        HttpHeaders.CONTENT_LANGUAGE, "zh-CN")))
                 // SSE responses complete on an ASYNC dispatch, which the chain re-authorizes
                 // with no SecurityContext; without this every streamed answer would 401.
                 .authorizeHttpRequests(

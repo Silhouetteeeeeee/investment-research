@@ -51,7 +51,7 @@ class AskControllerUnavailableTest {
                         content()
                                 .string(
                                         "data: {\"type\":\"error\",\"text\":\"助手不可用："
-                                                + "请先设置环境变量 DEEPSEEK_API_KEY\"}\n\n"));
+                                                + "服务还没准备好，请稍后再试。若一直如此，请联系管理员。\"}\n\n"));
 
         verifyNoInteractions(service);
     }
@@ -65,7 +65,7 @@ class AskControllerUnavailableTest {
 
         @Bean
         AssistantEngine assistantEngine() {
-            return new AssistantConfig.UnavailableEngine("请先设置环境变量 DEEPSEEK_API_KEY");
+            return new AssistantConfig.UnavailableEngine(AssistantConfig.MISSING_KEY);
         }
     }
 }

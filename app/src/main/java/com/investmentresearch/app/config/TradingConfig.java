@@ -26,6 +26,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -36,7 +38,7 @@ import org.springframework.core.env.Environment;
 @Configuration
 @EnableConfigurationProperties(TradingProperties.class)
 public class TradingConfig {
-    private static final String MISSING_KEY = "请先设置环境变量 DEEPSEEK_API_KEY";
+    private static final Logger LOG = LoggerFactory.getLogger(TradingConfig.class);
 
     @Bean
     public TradingContext tradingContext() {
@@ -123,7 +125,8 @@ public class TradingConfig {
             @Qualifier("tradingToolRegistry") ToolRegistry tools, Environment environment) {
         String apiKey = environment.getProperty("DEEPSEEK_API_KEY");
         if (apiKey == null || apiKey.isBlank()) {
-            return new AssistantConfig.UnavailableEngine(MISSING_KEY);
+            LOG.warn("模型密钥未配置，交易助手以不可用模式启动");
+            return new AssistantConfig.UnavailableEngine(AssistantConfig.MISSING_KEY);
         }
         return AgentFactory.create(tools, tradingProperties(environment), apiKey);
     }
