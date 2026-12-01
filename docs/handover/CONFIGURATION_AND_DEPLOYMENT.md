@@ -7,7 +7,7 @@
 | 配置来源 | 文件/位置 | 说明 |
 | --- | --- | --- |
 | Spring 配置 | `app/src/main/resources/application.yml` | 主配置，所有 `spring.*` 项 |
-| 环境变量 | `APP_API_TOKEN`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR`、`APP_SKILLS_DIR`、`APP_MEMORY_IMPORT`、`OTEL_*` | 通过 `${...}` 注入 `application.yml` 或 `Environment`/`@Value` 读取 |
+| 环境变量 | `APP_OWNER_PASSWORD`、`APP_OWNER_USERNAME`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR`、`APP_SKILLS_DIR`、`APP_MEMORY_IMPORT`、`OTEL_*` | 通过 `${...}` 注入 `application.yml` 或 `Environment`/`@Value` 读取 |
 | 上游地址 | `app.datacenter-url`、`app.announcement-url`、`app.finance-url`、`app.f10-profile-url`、`app.f10-segments-url`、`app.stock-list-url` | **默认值写在适配器的 `@Value("${app.xxx-url:<默认URL>}")` 里，`application.yml` 没有这几项**；可用同名环境变量/系统属性覆盖（relaxed binding） |
 | MyBatis-Plus | `application.yml` 的 `mybatis-plus.*` | 下划线转驼峰、主键 `auto` |
 | Compose | `compose.yaml` + `.env` | 容器环境变量、卷、端口 |
@@ -17,7 +17,8 @@
 
 | 变量 | 必填 | 默认值 | 作用 | 代码位置 |
 | --- | --- | --- | --- | --- |
-| `APP_API_TOKEN` | 是 | 无（缺失/空白 → 启动失败 `APP_API_TOKEN 未配置`） | 页面与 `/api/**` 的访问令牌，`Authorization: Bearer <token>` | `app/.../security/ApiTokenProperties.java` |
+| `APP_OWNER_PASSWORD` | 首次启动 | 无（占位口令还在且密码不合格 → 启动失败） | 初始主人登录密码，至少 12 位且含字母和数字 | `AccountBootstrap` |
+| `APP_OWNER_USERNAME` | 否 | `owner` | 初始主人用户名，只在口令尚未启用时写入 | `OwnerProperties` |
 | `DEEPSEEK_API_KEY` | 运行时需要 | 空 | 模型调用密钥；为空时应用照常启动，但引擎换成 `UnavailableEngine`，`/api/ask` 返回错误事件 | `app/.../config/AssistantConfig.java`（`MISSING_KEY`） |
 | `BAIDU_API_KEY` | 否 | 空 | 百度千帆 AI 搜索密钥，`web_search` 优先使用（每日 100 次免费）；为空或调用失败时回落 `DEEPSEEK_API_KEY`（DeepSeek Search 按次计费） | `data/.../config/SearchConfig.java` |
 | `XQ_TOKEN` | 否 | 无 | 设计文档中的雪球 `xq_a_token`。**当前 Java 代码没有任何地方读取它**（见 §9） | 仅 `.env.example`、`compose.yaml`、`README.md` 出现 |
@@ -47,7 +48,8 @@ Tracing 只导出 traces（`invoke_agent` / `chat` / `execute_tool` span，来�
 | `spring.datasource.hikari.maximum-pool-size` | `4` | 连接池上限；SQLite 单写者，池子不宜大 |
 | `spring.flyway.locations` | `classpath:db/migration/sqlite` | 迁移脚本目录（在 `data` 模块资源里） |
 | `spring.web.resources.static-locations` | `file:./frontend/` | 以进程工作目录为基准托管静态页 |
-| `app.api-token` | `${APP_API_TOKEN:}` | 令牌；空白 → 启动失败 |
+| `app.owner.password` | `${APP_OWNER_PASSWORD:}` | 初始主人密码；占位口令还在且不合格则启动失败 |
+| `app.owner.username` | `${APP_OWNER_USERNAME:owner}` | 初始主人用户名 |
 | `app.trading.enabled` | `${APP_TRADING_ENABLED:true}` | 交易总开关 |
 | `app.trading.poll-seconds` | `10` | 盘中轮询间隔；`@Scheduled(fixedDelayString)` 启动时解析（可用 `APP_TRADING_POLL_SECONDS` 覆盖） |
 | `app.trading.phase-timeout-minutes` | 未写（默认 15） | `TradingProperties` 紧凑构造器兜底，可用 `APP_TRADING_PHASE_TIMEOUT_MINUTES` 覆盖 |
@@ -67,7 +69,7 @@ Tracing 只导出 traces（`invoke_agent` / `chat` / `execute_tool` span，来�
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21
-export APP_API_TOKEN="$(openssl rand -hex 32)"
+export APP_OWNER_PASSWORD='choose-a-password-1'
 export DEEPSEEK_API_KEY="sk-..."        # 不填也能启动，只是问答会报“助手不可用”
 export BAIDU_API_KEY="..."              # 可选：web_search 优先走百度，超限回落 DeepSeek
 export APP_DATA_DIR=./var
@@ -116,8 +118,8 @@ CI 口径即 `mvn verify` + `spotless:check`（设计文档 §测试策略）。
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | `app.build` / `image` | `.` / `investment-research:latest` | 本地构建 |
-| `ports` | `80:8080` | **只发布应用端口**；8081 不发布 |
-| `environment` | `APP_API_TOKEN`（未设置则 compose 直接报错）、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR=/app/var`、`JAVA_TOOL_OPTIONS`、`OTEL_*` | 从 `.env` 注入 |
+| `ports` | 代理 `443:443`；应用不发布 | 8080 只在 compose 网络内；8081 不发布 |
+| `environment` | `APP_OWNER_PASSWORD`（未设置则 compose 直接报错）、`APP_OWNER_USERNAME`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR=/app/var`、`SERVER_FORWARD_HEADERS_STRATEGY=framework`、`JAVA_TOOL_OPTIONS`、`OTEL_*` | 从 `.env` 注入 |
 | `volumes` | `./var:/app/var`、`./skills:/app/skills:ro` | 数据持久化；skills 可被宿主机整体覆盖 |
 | `stop_grace_period` | `35s` | 比 30s 优雅停机多 5 秒余量 |
 | `profiles: future` | `redis:7-alpine`、`rabbitmq:3-management-alpine`、`otel/opentelemetry-collector-contrib` | **默认不启动**，应用也不依赖 |
@@ -125,7 +127,8 @@ CI 口径即 `mvn verify` + `spotless:check`（设计文档 §测试策略）。
 启动：
 
 ```bash
-cp .env.example .env          # 填 APP_API_TOKEN、DEEPSEEK_API_KEY
+cp .env.example .env          # 填 APP_OWNER_PASSWORD、DEEPSEEK_API_KEY
+bash deploy/gen-dev-cert.sh   # 或放入正式证书 deploy/certs/server.crt 与 server.key
 mkdir -p var && sudo chown -R 10001:10001 var   # 容器以 UID 10001 写 SQLite
 docker compose up -d --build
 curl -s http://127.0.0.1/health   # ok
@@ -137,10 +140,10 @@ curl -s http://127.0.0.1/health   # ok
 
 1. `/health` == `ok`
 2. 无令牌访问 `/api/conversations` == 401
-3. 带 `APP_API_TOKEN` 返回 JSON 数组
+3. 用主人账号登录后返回 JSON 数组
 4. `/` 返回包含 `<html`
 
-不调用模型，不需要 `DEEPSEEK_API_KEY`。变量：`APP_API_TOKEN`（必需）、`BASE_URL`（默认 `http://127.0.0.1:8080`）。
+不调用模型，不需要 `DEEPSEEK_API_KEY`。变量：`APP_OWNER_PASSWORD`（必需）、`BASE_URL`（默认 `http://127.0.0.1:8080`；compose 用 `https://127.0.0.1`）。
 
 `scripts/backup.sh`：`sqlite3 .backup` 生成一致性快照。
 

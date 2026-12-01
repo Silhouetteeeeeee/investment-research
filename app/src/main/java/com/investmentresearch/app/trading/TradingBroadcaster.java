@@ -12,31 +12,44 @@ public final class TradingBroadcaster {
     private static final long TIMEOUT_MS = 30 * 60 * 1000L;
 
     private final ObjectMapper json;
-    private final CopyOnWriteArrayList<SseWriter> writers = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<Subscription> writers = new CopyOnWriteArrayList<>();
+
+    private record Subscription(long userId, SseWriter writer) {}
 
     public TradingBroadcaster(ObjectMapper json) {
         this.json = json;
     }
 
-    public SseEmitter subscribe() {
+    public SseEmitter subscribe(long userId) {
         SseEmitter emitter = new SseEmitter(TIMEOUT_MS);
         SseWriter writer = new SseWriter(emitter, json);
-        writers.add(writer);
+        Subscription subscription = new Subscription(userId, writer);
+        writers.add(subscription);
         // 立刻发一帧，把响应头刷出去；否则客户端要等到下一次心跳才算连上
         writer.send(Map.of("type", "heartbeat"));
-        emitter.onCompletion(() -> writers.remove(writer));
+        emitter.onCompletion(() -> writers.remove(subscription));
         emitter.onTimeout(
                 () -> {
-                    writers.remove(writer);
+                    writers.remove(subscription);
                     emitter.complete();
                 });
-        emitter.onError(error -> writers.remove(writer));
+        emitter.onError(error -> writers.remove(subscription));
         return emitter;
     }
 
+    /** 心跳没有个人数据，发给所有连接。 */
     public void publish(Map<String, Object> event) {
-        for (SseWriter writer : writers) {
-            writer.send(event);
+        for (Subscription subscription : writers) {
+            subscription.writer().send(event);
+        }
+    }
+
+    /** 阶段、成交和思考只发给这个用户自己的页面。 */
+    public void publish(long userId, Map<String, Object> event) {
+        for (Subscription subscription : writers) {
+            if (subscription.userId() == userId) {
+                subscription.writer().send(event);
+            }
         }
     }
 

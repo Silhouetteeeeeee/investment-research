@@ -2,6 +2,7 @@ package com.investmentresearch.core.run;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.port.RunStore;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -41,15 +42,18 @@ public final class FileRunStore implements RunStore {
         if (!validId(runId)) {
             throw new IllegalArgumentException("非法的运行 id：" + runId);
         }
+        Path home = home();
+        Map<String, Object> stored = new java.util.LinkedHashMap<>(payload);
+        stored.put("user_id", ActingUser.requireId());
         byte[] data;
         try {
-            Files.createDirectories(directory);
-            data = mapper.writeValueAsBytes(payload);
+            Files.createDirectories(home);
+            data = mapper.writeValueAsBytes(stored);
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
-        Path path = directory.resolve(runId + ".json");
-        Path temp = directory.resolve("." + runId + "." + ProcessHandle.current().pid() + ".tmp");
+        Path path = home.resolve(runId + ".json");
+        Path temp = home.resolve("." + runId + "." + ProcessHandle.current().pid() + ".tmp");
         try {
             Files.write(temp, data);
             Files.move(
@@ -72,8 +76,14 @@ public final class FileRunStore implements RunStore {
             return Optional.empty();
         }
         try {
-            byte[] data = Files.readAllBytes(directory.resolve(runId + ".json"));
-            return Optional.of(mapper.readValue(data, new TypeReference<Map<String, Object>>() {}));
+            byte[] data = Files.readAllBytes(home().resolve(runId + ".json"));
+            Map<String, Object> payload =
+                    mapper.readValue(data, new TypeReference<Map<String, Object>>() {});
+            Object owner = payload.get("user_id");
+            if (owner instanceof Number number && number.longValue() != ActingUser.requireId()) {
+                return Optional.empty();
+            }
+            return Optional.of(payload);
         } catch (IOException error) {
             return Optional.empty();
         }
@@ -83,7 +93,7 @@ public final class FileRunStore implements RunStore {
     public void deleteAll(List<String> runIds) {
         for (String runId : runIds == null ? List.<String>of() : runIds) {
             if (validId(runId)) {
-                deleteQuietly(directory.resolve(runId + ".json"));
+                deleteQuietly(home().resolve(runId + ".json"));
             }
         }
     }
@@ -95,7 +105,11 @@ public final class FileRunStore implements RunStore {
 
     /** 按修改时间保留最新 {@link #keep} 份；装饰性的运行原文不能无限增长。 */
     private void prune() {
-        try (Stream<Path> files = Files.list(directory)) {
+        Path home = home();
+        if (!Files.isDirectory(home)) {
+            return;
+        }
+        try (Stream<Path> files = Files.list(home)) {
             List<Path> logs =
                     files.filter(path -> path.getFileName().toString().endsWith(".json"))
                             .sorted(Comparator.comparingLong(FileRunStore::modified).reversed())
@@ -106,6 +120,10 @@ public final class FileRunStore implements RunStore {
         } catch (IOException ignored) {
             // 清理失败不影响本次写入，下次写入再试。
         }
+    }
+
+    private Path home() {
+        return directory.resolve(Long.toString(ActingUser.requireId()));
     }
 
     private static long modified(Path path) {

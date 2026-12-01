@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.domain.Conversation;
 import com.investmentresearch.core.domain.StoredMessage;
 import com.investmentresearch.core.port.ConversationRepository;
@@ -47,25 +48,30 @@ public class ConversationRepositoryImpl implements ConversationRepository {
         row.setCompanies(writeJson(List.of(primaryCode == null ? "" : primaryCode)));
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
+        row.setUserId(ActingUser.requireId());
         conversationMapper.insert(row);
         return row.getId();
     }
 
     @Override
     public Optional<Conversation> find(long id) {
-        return Optional.ofNullable(conversationMapper.findRow(id)).map(this::toConversation);
+        return Optional.ofNullable(conversationMapper.findRow(id, ActingUser.requireId()))
+                .map(this::toConversation);
     }
 
     @Override
     public List<Conversation> recent(String query, int limit) {
         String normalized = query == null ? "" : query.trim();
-        return conversationMapper.recent(normalized, limit).stream()
+        return conversationMapper.recent(normalized, limit, ActingUser.requireId()).stream()
                 .map(this::toConversation)
                 .toList();
     }
 
     @Override
     public List<StoredMessage> messages(long id) {
+        if (find(id).isEmpty()) {
+            return List.of();
+        }
         return messageMapper.listByConversation(id).stream()
                 .map(this::toStoredMessage)
                 .filter(Objects::nonNull)
@@ -92,6 +98,9 @@ public class ConversationRepositoryImpl implements ConversationRepository {
     @Override
     @Transactional
     public int append(long conversationId, String role, Map<String, Object> payload) {
+        if (find(conversationId).isEmpty()) {
+            throw new IllegalStateException("对话不存在");
+        }
         String now = now();
         MessageEntity row = new MessageEntity();
         row.setConversationId(conversationId);
@@ -103,24 +112,33 @@ public class ConversationRepositoryImpl implements ConversationRepository {
                 null,
                 Wrappers.<ConversationEntity>update()
                         .eq("id", conversationId)
+                        .eq("user_id", ActingUser.requireId())
                         .set("updated_at", now));
         return seq;
     }
 
     @Override
     public void updateUsage(long conversationId, Map<String, Object> usage) {
+        if (find(conversationId).isEmpty()) {
+            return;
+        }
         conversationMapper.update(
                 null,
                 Wrappers.<ConversationEntity>update()
                         .eq("id", conversationId)
+                        .eq("user_id", ActingUser.requireId())
                         .set("usage_json", usage == null ? null : writeJson(usage)));
     }
 
     @Override
     @Transactional
     public void delete(long id) {
+        if (find(id).isEmpty()) {
+            return;
+        }
         messageMapper.deleteByConversation(id);
-        conversationMapper.deleteById(id);
+        conversationMapper.delete(
+                Wrappers.<ConversationEntity>query().eq("id", id).eq("user_id", ActingUser.requireId()));
     }
 
     private Conversation toConversation(ConversationEntity row) {

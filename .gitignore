@@ -3,6 +3,8 @@ target/
 *.db
 !core/src/test/resources/fixtures/*.db
 var/
+deploy/certs/*
+!deploy/certs/.gitkeep
 .idea/
 
 # AgentScope 会话状态与工具缓存（运行时数据）

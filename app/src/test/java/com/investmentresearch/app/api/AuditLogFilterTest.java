@@ -36,7 +36,7 @@ class AuditLogFilterTest {
     void logs_one_json_line_and_never_the_token_or_query() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/conversations");
         request.setQueryString("query=secret-search");
-        request.addHeader("Authorization", "Bearer super-secret-token");
+        request.setCookies(new jakarta.servlet.http.Cookie("IR_SESSION", "super-secret-token"));
         request.setRemoteAddr("10.0.0.1");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -69,9 +69,9 @@ class AuditLogFilterTest {
     }
 
     @Test
-    void wrong_token_is_logged_as_invalid() throws Exception {
+    void wrong_session_is_logged_as_invalid_without_the_token() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/conversations");
-        request.addHeader("Authorization", "Bearer wrong-token");
+        request.setCookies(new jakarta.servlet.http.Cookie("IR_SESSION", "wrong-token"));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.doFilter(
@@ -81,6 +81,7 @@ class AuditLogFilterTest {
 
         JsonNode parsed = json.readTree(logs.list.get(0).getFormattedMessage());
         assertThat(parsed.get("auth").asText()).isEqualTo("invalid");
+        assertThat(logs.list.get(0).getFormattedMessage()).doesNotContain("wrong-token");
     }
 
     @Test

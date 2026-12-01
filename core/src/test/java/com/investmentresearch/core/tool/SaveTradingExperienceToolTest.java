@@ -2,6 +2,7 @@ package com.investmentresearch.core.tool;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.domain.trade.TradingPhase;
 import com.investmentresearch.core.trading.TradingContext;
@@ -28,6 +29,7 @@ class SaveTradingExperienceToolTest {
 
     @BeforeEach
     void setUp() {
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
         context = new TradingContext();
         experience = new TradingExperience(dir.resolve("trading"), CLOCK);
         tool = new SaveTradingExperienceTool(experience, context, new ToolSchemas(Map.of()));

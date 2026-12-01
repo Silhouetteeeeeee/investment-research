@@ -3,6 +3,7 @@ package com.investmentresearch.core.trading;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.domain.trade.EquitySnapshot;
 import com.investmentresearch.core.domain.trade.JournalEntry;
 import com.investmentresearch.core.domain.trade.PhaseRecord;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,6 +35,11 @@ class TradingViewTest {
     private final QuoteCache quotes = new QuoteCache();
 
     @TempDir Path dir;
+
+    @BeforeEach
+    void signIn() {
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
 
     private TradingExperience experience() {
         return new TradingExperience(dir.resolve("trading"), CLOCK);

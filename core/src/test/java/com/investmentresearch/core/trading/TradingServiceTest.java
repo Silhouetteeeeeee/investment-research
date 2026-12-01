@@ -2,6 +2,7 @@ package com.investmentresearch.core.trading;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.agent.AskResult;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.EngineFailure;
@@ -52,6 +53,7 @@ class TradingServiceTest {
 
     @BeforeEach
     void setUp() {
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
         repo = new TradingToolTestSupport.InMemoryRepo();
         context = new TradingContext();
         cache = new QuoteCache();

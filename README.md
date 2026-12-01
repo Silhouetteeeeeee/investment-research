@@ -5,11 +5,12 @@
 
 ## 环境变量
 
-启动前必须设置 `APP_API_TOKEN`，否则应用会快速失败（`APP_API_TOKEN 未配置`）。
+新库第一次启动必须设置 `APP_OWNER_PASSWORD`（至少 12 位，且同时包含字母和数字），否则应用会快速失败。这个口令只在初始主人还是迁移占位符 `PENDING` 时写入一次，之后重启不会覆盖。
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `APP_API_TOKEN` | 是 | 页面与 API 的访问令牌；浏览器首次请求时输入。 |
+| `APP_OWNER_PASSWORD` | 首次启动 | 初始主人的登录密码。见上。 |
+| `APP_OWNER_USERNAME` | 否 | 初始主人用户名，默认 `owner`。只在口令还没启用时生效。 |
 | `DEEPSEEK_API_KEY` | 运行时需要 | 模型调用密钥；也是联网搜索在百度额度用尽后的回落通道。只从环境读取，不要写进仓库或提交。 |
 | `BAIDU_API_KEY` | 否 | 百度千帆 AI 搜索密钥（每日 100 次免费）。为空时联网搜索直接走 DeepSeek Search。 |
 | `APP_DATA_DIR` | 否 | SQLite 和运行数据目录，默认 `./var`（相对启动目录）。 |
@@ -23,7 +24,8 @@
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21
-export APP_API_TOKEN="$(openssl rand -hex 32)"
+export APP_OWNER_USERNAME=owner
+export APP_OWNER_PASSWORD='choose-a-password-1'
 export DEEPSEEK_API_KEY="sk-..."
 export BAIDU_API_KEY="..."            # 可选：联网搜索优先用它
 export APP_DATA_DIR=./var
@@ -51,9 +53,10 @@ APP_SKILLS_DIR=../skills ./mvnw -pl app spring-boot:run \
 java -jar app/target/app-0.1.0-SNAPSHOT.jar
 ```
 
-默认端口 `8080`，浏览器打开 <http://127.0.0.1:8080/>。`/health` 免认证；
-页面首次请求 API 时弹出令牌输入框，令牌保存在浏览器 `localStorage["ir_token"]`，
-之后的请求自动带 `Authorization: Bearer <token>`。
+默认端口 `8080`，浏览器打开 <http://127.0.0.1:8080/>。`/health` 免认证。
+页面用账号密码登录，会话放在 `HttpOnly` Cookie `IR_SESSION` 里（空闲 12 小时、最长 7 天）。
+本地 HTTP 调试时 Cookie 不带 `Secure`；经 HTTPS 反代访问时才会带上。
+主人登录后可以在侧栏「添加用户」。没有公开注册。
 
 ## 数据
 
@@ -151,26 +154,26 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar
 
 ## 容器部署（Docker Compose）
 
-> **HTTP 明文风险**：本阶段只提供 HTTP，没有 TLS。部署到公网 IP 时，`APP_API_TOKEN`、
-> 问题与回答、公告原文全部以明文在链路上传输，路径上的任何一跳都能读到并复用这个长期令牌。
-> 若要公网使用，至少在前面加一层终止 TLS 的反代（Caddy / Nginx + 证书），或只通过
-> VPN / SSH 隧道访问；不要把明文端口直接暴露在公网。
+Compose 只把 **443** 暴露给外面。应用本身仍在容器网络里用 HTTP 听 8080，由 Caddy 终止 TLS。
+不要再把 8080 或 80 映射到宿主机，否则会话 Cookie 和提问都会以明文出去，伪造的 `X-Forwarded-*` 也能进来。
 
 ```bash
-cp .env.example .env          # 填 APP_API_TOKEN 和 DEEPSEEK_API_KEY
+cp .env.example .env          # 填 APP_OWNER_PASSWORD 和 DEEPSEEK_API_KEY
+bash deploy/gen-dev-cert.sh   # 开发用自签证书；生产请换成正式证书
 # 容器以 UID 10001 运行；./var 由 Docker 建成 root 所有会让 SQLite 建不了库
 mkdir -p var && sudo chown -R 10001:10001 var
 docker compose up -d --build
-curl -s http://127.0.0.1/health   # ok
+curl -sk https://127.0.0.1/health   # ok
 ```
 
-- 只发布 `80:8080`。管理端口 `8081` 不对外发布，且 `management.server.address`
+- 只发布 `443:443`。应用端口不发布。管理端口 `8081` 不对外发布，且 `management.server.address`
   只听回环，容器健康检查走容器内的 `http://127.0.0.1:8081/actuator/health`
   （`HEALTHCHECK` 每 30s 一次）。
-- `APP_API_TOKEN` **建议至少 32 个 ASCII 字符**（如 `openssl rand -hex 32`）。非 ASCII
-  令牌会被启动期直接拒绝：Tomcat 按 ISO-8859-1 解码请求头，非 ASCII 令牌永远匹配不上。
+- `APP_OWNER_PASSWORD` 至少 12 位，并且要同时有字母和数字。
   `DEEPSEEK_API_KEY`、`XQ_TOKEN` 也只从环境读取，不要写进镜像或提交仓库。
-  `.env` 缺 `APP_API_TOKEN` 时 `docker compose up` 会直接报错退出，不会静默起一个无令牌实例。
+  `.env` 缺 `APP_OWNER_PASSWORD` 时 `docker compose up` 会直接报错退出。
+- 应用设置了 `SERVER_FORWARD_HEADERS_STRATEGY=framework`，用来信任 Caddy 带来的 `X-Forwarded-Proto`，
+  这样浏览器拿到的会话 Cookie 才会带 `Secure`。这份转发只在应用端口不对外时才安全。
 - 卷：`./var` → `/app/var`（SQLite 在 `./var/app.db`，重启后数据仍在）；
   `./skills` → `/app/skills`（只读，宿主机挂载会**整体覆盖**镜像内的 `skills/`，
   所以镜像里预留的是空目录 + `.gitkeep`）。
@@ -186,17 +189,17 @@ curl -s http://127.0.0.1/health   # ok
 
 ### 部署冒烟
 
-`scripts/smoke.sh` 检查四项并失败非零退出：`/health` 返回 `ok`、无令牌访问
-`/api/conversations` 返回 401、带 `APP_API_TOKEN` 能读到 JSON 数组、`/` 返回 HTML。
+`scripts/smoke.sh` 检查四项并失败非零退出：`/health` 返回 `ok`、未登录访问
+`/api/conversations` 返回 401、用主人账号登录后能读到 JSON 数组、`/` 返回 HTML。
 
 ```bash
 docker compose up -d --build
-APP_API_TOKEN="<与 .env 相同>" bash scripts/smoke.sh
-# 或指定地址：BASE_URL=http://127.0.0.1:8080 APP_API_TOKEN=... bash scripts/smoke.sh
+APP_OWNER_PASSWORD="<与 .env 相同>" BASE_URL=https://127.0.0.1 bash scripts/smoke.sh
 ```
 
+自签证书时脚本会加 `curl -k`（`SMOKE_INSECURE=1`，默认在 https 地址上打开）。
 冒烟脚本不调用模型，因此不需要 `DEEPSEEK_API_KEY`。真实模型链路仍需要一次人工检查
-（离线环境无法代跑）：浏览器打开 `/`，输入令牌，提问「东鹏饮料靠什么赚钱」，
+（离线环境无法代跑）：浏览器打开站点，登录，提问「东鹏饮料靠什么赚钱」，
 确认回答带 `[[profile:605499]]`、`[[finance:605499:…]]`、`[[segments:605499:…]]`
 引用，点开运行详情能看到模型与工具时间线，刷新后回放正常。
 

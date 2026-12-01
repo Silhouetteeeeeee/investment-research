@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>投资助手</title>
 <!-- 改样式或脚本后把 v 加一，避免浏览器继续用旧缓存 -->
-<link rel="stylesheet" href="/styles.css?v=20261107a" />
+<link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
 <div class="boot" id="boot" role="dialog" aria-label="启动动画">
@@ -19,14 +19,37 @@
   <button class="boot-sound" id="boot-sound" type="button" title="点一下打开声音" aria-label="打开影片声音">🔇</button>
 </div>
 <div id="app" v-cloak>
-<div
+<div class="login-gate" v-if="authChecked && !me">
+  <form class="login-card" @submit.prevent="login">
+    <div class="brand"><span class="logo">研</span><span>投资助手</span></div>
+    <p class="login-lead">使用自己的账号登录。对话、档案和交易账本只对你可见。</p>
+    <label>用户名<input v-model="loginName" autocomplete="username" required /></label>
+    <label>密码<input v-model="loginPassword" type="password" autocomplete="current-password" required /></label>
+    <p class="login-error" v-if="loginError">{{ loginError }}</p>
+    <button class="new-btn" type="submit">登录</button>
+  </form>
+</div>
+<div v-show="me"
   class="app"
   :class="{ 'has-source': sourceView, 'has-kline': klineOpen, 'resizing-source': sourceResizing, 'resizing-side': sideResizing, 'resizing-kline': klineResizing }"
   :style="{ '--source-w': sourceWidth + 'px', '--side-w': sideWidth + 'px', '--kline-w': klineWidth + 'px' }"
 >
   <aside class="side">
     <div class="side-resizer" :class="{ active: sideResizing }" @mousedown.prevent="startSideResize" title="拖动调整侧栏宽度"></div>
-    <div class="brand"><span class="logo">研</span><span>投资助手</span></div>
+    <div class="brand">
+      <span class="logo">研</span><span>投资助手</span>
+      <button class="logout" type="button" @click="logout" v-if="me">退出</button>
+    </div>
+    <div class="who" v-if="me">{{ me.username }}</div>
+    <form class="create-user" v-if="me && me.role === 'OWNER'" @submit.prevent="createUser">
+      <button class="archive-entry" type="button" @click="showCreate = !showCreate">添加用户</button>
+      <template v-if="showCreate">
+        <input v-model="createName" placeholder="用户名" autocomplete="off" />
+        <input v-model="createPassword" type="password" placeholder="至少 12 位，含字母和数字" autocomplete="new-password" />
+        <button class="new-btn" type="submit">创建</button>
+        <p class="login-error" v-if="createMessage">{{ createMessage }}</p>
+      </template>
+    </form>
     <button class="new-btn" @click="newChat"><span class="plus">+</span>新对话</button>
     <button class="archive-entry" @click="openArchive()">
       <span>研究档案</span><span class="count">{{ archiveList.length }}</span>
@@ -930,6 +953,6 @@
 <script src="/assets/marked.umd.js"></script>
 <script src="/assets/purify.min.js"></script>
 <script src="/boot.js?v=20261029c"></script>
-<script src="/app.js?v=20261107c"></script>
+<script src="/app.js?v=20261201a"></script>
 </body>
 </html>

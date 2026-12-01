@@ -15,10 +15,11 @@
 | `skills/` | 15 个 `<name>/SKILL.md` | AgentScope `FileSystemSkillRepository` 扫描 |
 | `tools/fixtures/record.py` | 录制真实上游响应 → WireMock 映射 | 需联网；输出 `data/src/test/resources/wiremock` |
 | `tools/golden/gen_golden.py` | 从 Python 仓生成金标准与工具 schema | 输出 `core/src/test/resources/golden/*`、`core/src/main/resources/tool-schemas.json` |
-| `scripts/smoke.sh` | 部署冒烟（4 项断言） | 需要 `APP_API_TOKEN` |
+| `scripts/smoke.sh` | 部署冒烟（4 项断言） | 需要 `APP_OWNER_PASSWORD` |
+| `deploy/` | Caddy 反代与开发证书脚本 | `Caddyfile`、`gen-dev-cert.sh`；证书目录不入库 |
 | `scripts/backup.sh` | SQLite 一致性备份，保留 7 份 | `DATA_DIR` 可覆盖 |
 | `Dockerfile` | 两阶段构建、非 root、HEALTHCHECK 8081 | — |
-| `compose.yaml` | `app` 服务 + `future` profile | 只发布 80:8080 |
+| `compose.yaml` | `app` + Caddy `proxy` + `future` profile | 只发布 443；应用 8080 不发布 |
 | `.env.example` | 三个环境变量占位 | 无真实值 |
 | `.gitignore` | 忽略 `target/`、`.env`、`*.db`、`var/`、`.agentscope/` | 例外：`core/src/test/resources/fixtures/*.db` |
 | `README.md` | 面向使用者的运行/部署说明 | 与本文档集互补 |

@@ -2,6 +2,7 @@ package com.investmentresearch.data.adapter.memory;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.port.ResearchMemoryPort;
 import com.investmentresearch.core.research.MemoryException;
 import com.investmentresearch.core.research.MemoryRules;
@@ -62,6 +63,10 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
     private final TransactionTemplate tx;
     private final Clock clock;
 
+    private static long uid() {
+        return ActingUser.requireId();
+    }
+
     @Autowired
     public ResearchMemoryStore(JdbcTemplate jdbc) {
         this(jdbc, Clock.systemDefaultZone());
@@ -84,9 +89,10 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
     public List<Map<String, Object>> companies(String query) {
         String pattern = "%" + (query == null ? "" : query.strip()) + "%";
         return jdbc.query(
-                "SELECT * FROM company_memory WHERE code LIKE ? OR name LIKE ? "
+                "SELECT * FROM company_memory WHERE user_id = ? AND (code LIKE ? OR name LIKE ?) "
                         + "ORDER BY updated_at DESC, code ASC LIMIT ?",
                 (rs, row) -> companySummary(rs),
+                uid(),
                 pattern,
                 pattern,
                 100);
@@ -108,7 +114,10 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
             String[] table = TABLES.get(section);
             List<Object> params = new ArrayList<>();
             StringBuilder sql =
-                    new StringBuilder("SELECT * FROM ").append(table[0]).append(" WHERE code = ?");
+                    new StringBuilder("SELECT * FROM ")
+                            .append(table[0])
+                            .append(" WHERE user_id = ? AND code = ?");
+            params.add(uid());
             params.add(key);
             if (status != null && !status.isEmpty()) {
                 sql.append(" AND ").append(table[2]).append(" = ?");
@@ -137,8 +146,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
             throw new MemoryException("尚未建档");
         }
         List<Object> params = new ArrayList<>();
+        params.add(uid());
         params.add(key);
-        StringBuilder where = new StringBuilder("code = ?");
+        StringBuilder where = new StringBuilder("user_id = ? AND code = ?");
         if (recordId != null && !recordId.isEmpty()) {
             where.append(" AND ").append(table[1]).append(" = ?");
             params.add(recordId);
@@ -247,20 +257,22 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                             String now = now();
                             List<Object> args = new ArrayList<>(normalized.values());
                             args.add(now);
+                            args.add(uid());
                             args.add(key);
                             args.add(recordId);
                             StringBuilder sql = new StringBuilder("UPDATE ").append(table[0]).append(" SET ");
                             String assignments =
                                     String.join(", ", normalized.keySet().stream().map(k -> k + " = ?").toList());
-                            sql.append(assignments).append(", updated_at = ? WHERE code = ? AND ")
+                            sql.append(assignments).append(", updated_at = ? WHERE user_id = ? AND code = ? AND ")
                                     .append(table[1]).append(" = ?");
                             jdbc.update(sql.toString(), args.toArray());
                             touchCompany(key, now, false);
                             List<Map<String, Object>> found =
                                     rows(
-                                            "SELECT * FROM " + table[0] + " WHERE code = ? AND "
+                                            "SELECT * FROM " + table[0] + " WHERE user_id = ? AND code = ? AND "
                                                     + table[1] + " = ?",
                                             mapper(section),
+                                            uid(),
                                             key,
                                             recordId);
                             return found.get(0);
@@ -323,8 +335,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                             }
                             List<Map<String, Object>> currentRows =
                                     rows(
-                                            "SELECT * FROM memory_conclusion WHERE code = ? AND conclusion_id = ?",
+                                            "SELECT * FROM memory_conclusion WHERE user_id = ? AND code = ? AND conclusion_id = ?",
                                             ResearchMemoryStore::conclusionRow,
+                                            uid(),
                                             key,
                                             conclusionId);
                             if (currentRows.isEmpty()) {
@@ -354,16 +367,16 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                                 facts = mergeIds(List.of(), basedFacts.isEmpty() ? factEvidence : basedFacts);
                                 hypos = mergeIds(List.of(), basedHypos.isEmpty() ? hypothesisEvidence : basedHypos);
                                 jdbc.update(
-                                        "INSERT INTO memory_conclusion (code, conclusion_id, title, statement, "
+                                        "INSERT INTO memory_conclusion (user_id, code, conclusion_id, title, statement, "
                                                 + "status, confidence, based_on_fact_ids_json, "
                                                 + "based_on_hypothesis_ids_json, last_change_id, created_at, updated_at) "
-                                                + "VALUES (?, ?, ?, ?, '有效', ?, ?, ?, ?, ?, ?)",
-                                        key, newId, newTitle, newConclusion, confidence,
+                                                + "VALUES (?, ?, ?, ?, ?, '有效', ?, ?, ?, ?, ?, ?)",
+                                        uid(), key, newId, newTitle, newConclusion, confidence,
                                         json(facts), json(hypos), id, now, now);
                                 jdbc.update(
                                         "UPDATE memory_conclusion SET status = '已推翻', last_change_id = ?, "
-                                                + "updated_at = ? WHERE code = ? AND conclusion_id = ?",
-                                        id, now, key, conclusionId);
+                                                + "updated_at = ? WHERE user_id = ? AND code = ? AND conclusion_id = ?",
+                                        id, now, uid(), key, conclusionId);
                                 from = conclusion(key, conclusionId);
                                 to = conclusion(key, newId);
                             } else {
@@ -380,17 +393,17 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                                 jdbc.update(
                                         "UPDATE memory_conclusion SET statement = ?, "
                                                 + "based_on_fact_ids_json = ?, based_on_hypothesis_ids_json = ?, "
-                                                + "last_change_id = ?, updated_at = ? WHERE code = ? AND conclusion_id = ?",
-                                        statement, json(facts), json(hypos), id, now, key, conclusionId);
+                                                + "last_change_id = ?, updated_at = ? WHERE user_id = ? AND code = ? AND conclusion_id = ?",
+                                        statement, json(facts), json(hypos), id, now, uid(), key, conclusionId);
                                 from = conclusion(key, conclusionId);
                                 to = from;
                             }
                             jdbc.update(
-                                    "INSERT INTO memory_change (code, change_id, from_conclusion_id, "
+                                    "INSERT INTO memory_change (user_id, code, change_id, from_conclusion_id, "
                                             + "to_conclusion_id, operation, old_conclusion, new_conclusion, "
                                             + "trigger_event, trigger_date, evidence_ids_json, reason, impact, "
-                                            + "review_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                    key, id, from.get("conclusion_id"), to.get("conclusion_id"),
+                                            + "review_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    uid(), key, id, from.get("conclusion_id"), to.get("conclusion_id"),
                                     operation, oldConclusion, newConclusion, triggerEvent, triggerDate,
                                     json(evidenceIds), reason, impact, reviewStatus, now);
                             touchCompany(key, now, true);
@@ -399,8 +412,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
 
         Map<String, Object> change =
                 rows(
-                                "SELECT * FROM memory_change WHERE code = ? AND change_id = ?",
+                                "SELECT * FROM memory_change WHERE user_id = ? AND code = ? AND change_id = ?",
                                 ResearchMemoryStore::changeRow,
+                                uid(),
                                 key,
                                 changeId)
                         .get(0);
@@ -431,11 +445,15 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                         String placeholders =
                                 String.join(", ", java.util.Collections.nCopies(columnNames.size(), "?"));
                         for (Map<String, Object> row : rows) {
+                            Object[] values = columnNames.stream().map(row::get).toArray();
+                            Object[] withUser = new Object[values.length + 1];
+                            withUser[0] = uid();
+                            System.arraycopy(values, 0, withUser, 1, values.length);
                             inserted +=
                                     jdbc.update(
-                                            "INSERT OR IGNORE INTO " + table + " (" + columns + ") VALUES ("
+                                            "INSERT OR IGNORE INTO " + table + " (user_id, " + columns + ") VALUES (?,"
                                                     + placeholders + ")",
-                                            columnNames.stream().map(row::get).toArray());
+                                            withUser);
                         }
                     }
                     return inserted;
@@ -459,8 +477,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                                                     : companyName);
                             List<Map<String, Object>> existing =
                                     rows(
-                                            "SELECT * FROM memory_fact WHERE code = ? AND dedupe_key = ?",
+                                            "SELECT * FROM memory_fact WHERE user_id = ? AND code = ? AND dedupe_key = ?",
                                             ResearchMemoryStore::factRow,
+                                            uid(),
                                             code,
                                             dedupeKey);
                             if (!existing.isEmpty()) {
@@ -473,11 +492,11 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                                 subject = (String) company.get("name");
                             }
                             jdbc.update(
-                                    "INSERT INTO memory_fact (code, fact_id, subject, fact_type, content, "
+                                    "INSERT INTO memory_fact (user_id, code, fact_id, subject, fact_type, content, "
                                             + "metrics_json, report_period, published_at, source_id, source_label, "
                                             + "source_locator, source_url, verification_status, dedupe_key, created_at, updated_at) "
-                                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                    code, factId, subject, fact.get("fact_type"), fact.get("content"),
+                                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    uid(), code, factId, subject, fact.get("fact_type"), fact.get("content"),
                                     json(fact.get("metrics")), fact.get("report_period"), fact.get("published_at"),
                                     fact.get("source_id"), fact.get("source_label"), fact.get("source_locator"),
                                     fact.get("source_url"), fact.get("verification_status"), dedupeKey, now, now);
@@ -508,10 +527,10 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
             idColumn = "hypothesis_id";
             prefix = "H";
             sql =
-                    "INSERT INTO memory_hypothesis (code, hypothesis_id, statement, "
+                    "INSERT INTO memory_hypothesis (user_id, code, hypothesis_id, statement, "
                             + "supporting_fact_ids_json, assumptions, confidence, verification_method, "
                             + "falsification_condition, status, next_review_date, created_at, updated_at) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             refFacts = castList(data.get("supporting_fact_ids"));
             refHypotheses = List.of();
             factRefMessage = "假设引用了不存在的事实：";
@@ -522,10 +541,10 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
             idColumn = "question_id";
             prefix = "Q";
             sql =
-                    "INSERT INTO memory_question (code, question_id, question, importance, "
+                    "INSERT INTO memory_question (user_id, code, question_id, question, importance, "
                             + "known_facts_json, missing_evidence, next_action, resolution_criteria, "
                             + "related_hypothesis_ids_json, status, last_checked_at, resolution_note, "
-                            + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                            + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             refFacts = castList(data.get("known_facts"));
             refHypotheses = castList(data.get("related_hypothesis_ids"));
             factRefMessage = "问题引用了不存在的事实：";
@@ -536,9 +555,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
             idColumn = "conclusion_id";
             prefix = "G";
             sql =
-                    "INSERT INTO memory_conclusion (code, conclusion_id, title, statement, "
+                    "INSERT INTO memory_conclusion (user_id, code, conclusion_id, title, statement, "
                             + "status, confidence, based_on_fact_ids_json, based_on_hypothesis_ids_json, "
-                            + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                            + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             refFacts = castList(data.get("based_on_fact_ids"));
             refHypotheses = castList(data.get("based_on_hypothesis_ids"));
             factRefMessage = "结论引用了不存在的事实：";
@@ -560,14 +579,14 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                             String now = now();
                             if (section.equals("hypotheses")) {
                                 jdbc.update(
-                                        finalSql, code, recordId, data.get("statement"),
+                                        finalSql, uid(), code, recordId, data.get("statement"),
                                         json(data.get("supporting_fact_ids")), data.get("assumptions"),
                                         data.get("confidence"), data.get("verification_method"),
                                         data.get("falsification_condition"), data.get("status"),
                                         data.get("next_review_date"), now, now);
                             } else if (section.equals("questions")) {
                                 jdbc.update(
-                                        finalSql, code, recordId, data.get("question"),
+                                        finalSql, uid(), code, recordId, data.get("question"),
                                         data.get("importance"), json(data.get("known_facts")),
                                         data.get("missing_evidence"), data.get("next_action"),
                                         data.get("resolution_criteria"),
@@ -575,16 +594,17 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                                         null, data.get("resolution_note"), now, now);
                             } else {
                                 jdbc.update(
-                                        finalSql, code, recordId, data.get("title"),
+                                        finalSql, uid(), code, recordId, data.get("title"),
                                         data.get("statement"), data.get("status"),
                                         data.get("confidence"), json(data.get("based_on_fact_ids")),
                                         json(data.get("based_on_hypothesis_ids")), now, now);
                             }
                             touchCompany(code, now, false);
                             return rows(
-                                            "SELECT * FROM " + finalTable + " WHERE code = ? AND "
+                                            "SELECT * FROM " + finalTable + " WHERE user_id = ? AND code = ? AND "
                                                     + finalIdColumn + " = ?",
                                             mapper(section),
+                                            uid(),
                                             code,
                                             recordId)
                                     .get(0);
@@ -601,8 +621,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
     private Map<String, Object> companyRow(String code) {
         List<Map<String, Object>> rows =
                 jdbc.query(
-                        "SELECT * FROM company_memory WHERE code = ?",
+                        "SELECT * FROM company_memory WHERE user_id = ? AND code = ?",
                         (rs, row) -> companySummary(rs),
+                        uid(),
                         code);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -620,8 +641,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                 "conclusion",
                 jdbc.query(
                                 "SELECT conclusion_id, status, statement FROM memory_conclusion "
-                                        + "WHERE code = ? AND status = '有效' ORDER BY updated_at DESC, id DESC LIMIT 1",
+                                        + "WHERE user_id = ? AND code = ? AND status = '有效' ORDER BY updated_at DESC, id DESC LIMIT 1",
                                 ResearchMemoryStore::conclusionSummary,
+                                uid(),
                                 code)
                         .stream()
                         .findFirst()
@@ -644,8 +666,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
         counts.put(
                 "open_questions",
                 jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM memory_question WHERE code = ? AND status IN (?, ?)",
+                        "SELECT COUNT(*) FROM memory_question WHERE user_id = ? AND code = ? AND status IN (?, ?)",
                         Integer.class,
+                        uid(),
                         code,
                         MemoryRules.OPEN_QUESTION_STATUSES.get(0),
                         MemoryRules.OPEN_QUESTION_STATUSES.get(1)));
@@ -656,21 +679,27 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
     private int count(String table, String code, String extra) {
         Integer value =
                 jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM " + table + " WHERE code = ?" + extra,
+                        "SELECT COUNT(*) FROM " + table + " WHERE user_id = ? AND code = ?" + extra,
                         Integer.class,
+                        uid(),
                         code);
         return value == null ? 0 : value;
     }
 
     private boolean exists(String table, String column, String key) {
-        return !jdbc.query("SELECT 1 FROM " + table + " WHERE " + column + " = ?", (rs, row) -> 1, key)
+        return !jdbc.query(
+                        "SELECT 1 FROM " + table + " WHERE user_id = ? AND " + column + " = ?",
+                        (rs, row) -> 1,
+                        uid(),
+                        key)
                 .isEmpty();
     }
 
     private boolean existsRecord(String table, String idColumn, String code, String recordId) {
         return !jdbc.query(
-                        "SELECT 1 FROM " + table + " WHERE code = ? AND " + idColumn + " = ?",
+                        "SELECT 1 FROM " + table + " WHERE user_id = ? AND code = ? AND " + idColumn + " = ?",
                         (rs, row) -> 1,
+                        uid(),
                         code,
                         recordId)
                 .isEmpty();
@@ -685,8 +714,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
         for (String id : ids) {
             Integer found =
                     jdbc.queryForObject(
-                            "SELECT COUNT(*) FROM " + table + " WHERE code = ? AND " + column + " = ?",
+                            "SELECT COUNT(*) FROM " + table + " WHERE user_id = ? AND code = ? AND " + column + " = ?",
                             Integer.class,
+                            uid(),
                             code,
                             id);
             if (found == null || found == 0) {
@@ -702,8 +732,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
         Integer max =
                 jdbc.queryForObject(
                         "SELECT MAX(CAST(SUBSTR(" + column + ", 2) AS INTEGER)) FROM " + table
-                                + " WHERE code = ?",
+                                + " WHERE user_id = ? AND code = ?",
                         Integer.class,
+                        uid(),
                         code);
         return prefix + String.format("%03d", (max == null ? 0 : max) + 1);
     }
@@ -714,8 +745,9 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
         String trimmed = name == null ? "" : name.strip();
         if (row == null) {
             jdbc.update(
-                    "INSERT INTO company_memory (code, name, created_at, updated_at, last_reviewed_at) "
-                            + "VALUES (?, ?, ?, ?, NULL)",
+                    "INSERT INTO company_memory (user_id, code, name, created_at, updated_at, last_reviewed_at) "
+                            + "VALUES (?, ?, ?, ?, ?, NULL)",
+                    uid(),
                     code,
                     trimmed.isEmpty() ? code : trimmed,
                     now,
@@ -724,9 +756,10 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
         }
         if (!trimmed.isEmpty() && String.valueOf(row.get("name")).strip().isEmpty()) {
             jdbc.update(
-                    "UPDATE company_memory SET name = ?, updated_at = ? WHERE code = ?",
+                    "UPDATE company_memory SET name = ?, updated_at = ? WHERE user_id = ? AND code = ?",
                     trimmed,
                     now,
+                    uid(),
                     code);
             return companyRow(code);
         }
@@ -736,19 +769,25 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
     private void touchCompany(String code, String now, boolean reviewed) {
         if (reviewed) {
             jdbc.update(
-                    "UPDATE company_memory SET last_reviewed_at = ?, updated_at = ? WHERE code = ?",
+                    "UPDATE company_memory SET last_reviewed_at = ?, updated_at = ? WHERE user_id = ? AND code = ?",
                     now,
                     now,
+                    uid(),
                     code);
         } else {
-            jdbc.update("UPDATE company_memory SET updated_at = ? WHERE code = ?", now, code);
+            jdbc.update(
+                    "UPDATE company_memory SET updated_at = ? WHERE user_id = ? AND code = ?",
+                    now,
+                    uid(),
+                    code);
         }
     }
 
     private Map<String, Object> conclusion(String code, String id) {
         return rows(
-                        "SELECT * FROM memory_conclusion WHERE code = ? AND conclusion_id = ?",
+                        "SELECT * FROM memory_conclusion WHERE user_id = ? AND code = ? AND conclusion_id = ?",
                         ResearchMemoryStore::conclusionRow,
+                        uid(),
                         code,
                         id)
                 .get(0);
@@ -756,10 +795,11 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
 
     private Map<String, Object> fact(String code, String id) {
         return rows(
-                        "SELECT * FROM memory_fact WHERE code = ? AND fact_id = ?",
+                        "SELECT * FROM memory_fact WHERE code = ? AND fact_id = ? AND user_id = ?",
                         ResearchMemoryStore::factRow,
                         code,
-                        id)
+                        id,
+                        uid())
                 .get(0);
     }
 

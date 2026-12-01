@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.agent.AskResult;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.EngineFailure;
@@ -75,6 +76,12 @@ class AskControllerTest {
         repository.clear();
         runStore.clear();
         engine.clear();
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearUser() {
+        ActingUser.clear();
     }
 
     @Test

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.domain.trade.EquitySnapshot;
 import com.investmentresearch.core.domain.trade.ItemSource;
 import com.investmentresearch.core.domain.trade.ItemStatus;
@@ -54,6 +55,12 @@ class TradingRepositoryImplTest {
                         jdbc,
                         new DataSourceTransactionManager(dataSource),
                         new ObjectMapper());
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void signOut() {
+        ActingUser.clear();
     }
 
     @Test
@@ -68,6 +75,20 @@ class TradingRepositoryImplTest {
 
         repository.deletePosition("605499");
         assertThat(repository.positions()).isEmpty();
+    }
+
+    @Test
+    void another_user_has_a_separate_account_and_cannot_see_positions() {
+        repository.saveAccount(new TradeAccount(100_000_000L, 80_000_000L));
+        repository.savePosition(new Position("605499", "东鹏饮料", 100, 20_000L));
+
+        ActingUser.set(new ActingUser.Principal(2, "ada", "USER"));
+        assertThat(repository.account().cashCents()).isEqualTo(100_000_000L);
+        assertThat(repository.positions()).isEmpty();
+
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+        assertThat(repository.account().cashCents()).isEqualTo(80_000_000L);
+        assertThat(repository.positions()).hasSize(1);
     }
 
     @Test

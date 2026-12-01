@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.investmentresearch.app.config.AssistantConfig;
 import com.investmentresearch.core.agent.AssistantEngine;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.service.AskService;
 import java.util.concurrent.Executor;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,16 @@ import org.springframework.test.web.servlet.MvcResult;
 class AskControllerUnavailableTest {
     @Autowired MockMvc mvc;
     @MockitoBean AskService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void signIn() {
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void signOut() {
+        ActingUser.clear();
+    }
 
     @Test
     void missing_model_key_answers_with_clean_unavailable_error() throws Exception {

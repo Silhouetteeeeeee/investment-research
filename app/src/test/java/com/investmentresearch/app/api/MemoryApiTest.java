@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.investmentresearch.app.Application;
+import com.investmentresearch.app.security.TestSessions;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -25,7 +26,6 @@ import org.springframework.test.context.DynamicPropertySource;
         classes = Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "app.api-token=test-token",
             "DEEPSEEK_API_KEY=",
             "management.server.port=0"
         })
@@ -72,7 +72,7 @@ class MemoryApiTest {
 
     private JsonNode get(String path, HttpStatus expected) throws Exception {
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("test-token");
+        headers.add(HttpHeaders.COOKIE, TestSessions.cookie(rest));
         ResponseEntity<String> response =
                 rest.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
         assertThat(response.getStatusCode()).as(path).isEqualTo(expected);

@@ -18,8 +18,10 @@ spring:
       static-locations: file:./frontend/
 
 app:
-  # 静态访问令牌；未设置时启动失败（ApiTokenProperties 校验）
-  api-token: ${APP_API_TOKEN:}
+  # 初始主人只在口令仍是迁移占位符时启用一次。至少 12 位，且同时包含字母和数字。
+  owner:
+    username: ${APP_OWNER_USERNAME:owner}
+    password: ${APP_OWNER_PASSWORD:}
   trading:
     # 非交易日不会运行；这里只是总开关
     enabled: ${APP_TRADING_ENABLED:true}

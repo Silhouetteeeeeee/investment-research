@@ -16,6 +16,7 @@ import com.investmentresearch.core.domain.trade.TradeAccount;
 import com.investmentresearch.core.domain.trade.TradeOrder;
 import com.investmentresearch.core.domain.trade.TradePlan;
 import com.investmentresearch.core.domain.trade.TradingPhase;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.port.TradingRepository;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -46,6 +47,10 @@ public class TradingRepositoryImpl implements TradingRepository {
     private final TransactionTemplate tx;
     private final ObjectMapper json;
 
+    private static long uid() {
+        return ActingUser.requireId();
+    }
+
     @Autowired
     public TradingRepositoryImpl(
             JdbcTemplate jdbc, PlatformTransactionManager txManager, ObjectMapper json) {
@@ -56,26 +61,45 @@ public class TradingRepositoryImpl implements TradingRepository {
 
     @Override
     public TradeAccount account() {
-        return jdbc.queryForObject(
-                "select initial_cents, cash_cents from trade_account where id = 1",
-                (rs, row) -> new TradeAccount(rs.getLong(1), rs.getLong(2)));
+        List<TradeAccount> rows =
+                jdbc.query(
+                        "select initial_cents, cash_cents from trade_account where user_id = ?",
+                        (rs, row) -> new TradeAccount(rs.getLong(1), rs.getLong(2)),
+                        uid());
+        if (!rows.isEmpty()) {
+            return rows.get(0);
+        }
+        String stamp = now();
+        jdbc.update(
+                "insert into trade_account"
+                        + " (user_id, initial_cents, cash_cents, created_at, updated_at)"
+                        + " values (?, ?, ?, ?, ?)",
+                uid(),
+                100_000_000L,
+                100_000_000L,
+                stamp,
+                stamp);
+        return new TradeAccount(100_000_000L, 100_000_000L);
     }
 
     @Override
     public void saveAccount(TradeAccount account) {
         jdbc.update(
                 "update trade_account set initial_cents = ?, cash_cents = ?, updated_at = ?"
-                        + " where id = 1",
+                        + " where user_id = ?",
                 account.initialCents(),
                 account.cashCents(),
-                now());
+                now(),
+                uid());
     }
 
     @Override
     public List<Position> positions() {
         return jdbc.query(
-                "select code, name, shares, avg_cost_cents from trade_position order by code",
-                (rs, row) -> position(rs));
+                "select code, name, shares, avg_cost_cents from trade_position"
+                        + " where user_id = ? order by code",
+                (rs, row) -> position(rs),
+                uid());
     }
 
     @Override
@@ -83,11 +107,12 @@ public class TradingRepositoryImpl implements TradingRepository {
         String stamp = now();
         jdbc.update(
                 "insert into trade_position"
-                        + " (code, name, shares, avg_cost_cents, opened_at, updated_at)"
-                        + " values (?, ?, ?, ?, ?, ?)"
-                        + " on conflict(code) do update set name = excluded.name,"
+                        + " (user_id, code, name, shares, avg_cost_cents, opened_at, updated_at)"
+                        + " values (?, ?, ?, ?, ?, ?, ?)"
+                        + " on conflict(user_id, code) do update set name = excluded.name,"
                         + " shares = excluded.shares, avg_cost_cents = excluded.avg_cost_cents,"
                         + " updated_at = excluded.updated_at",
+                uid(),
                 position.code(),
                 position.name(),
                 position.shares(),
@@ -98,7 +123,7 @@ public class TradingRepositoryImpl implements TradingRepository {
 
     @Override
     public void deletePosition(String code) {
-        jdbc.update("delete from trade_position where code = ?", code);
+        jdbc.update("delete from trade_position where user_id = ? and code = ?", uid(), code);
     }
 
     @Override
@@ -106,9 +131,10 @@ public class TradingRepositoryImpl implements TradingRepository {
         List<TradePlan> plans =
                 jdbc.query(
                         PLAN_SELECT
-                                + " where trade_date = ? and status = 'ACTIVE'"
+                                + " where user_id = ? and trade_date = ? and status = 'ACTIVE'"
                                 + " order by version desc limit 1",
                         (rs, row) -> plan(rs),
+                        uid(),
                         tradeDate);
         if (plans.isEmpty()) {
             return null;
@@ -127,7 +153,12 @@ public class TradingRepositoryImpl implements TradingRepository {
 
     @Override
     public TradePlan plan(long planId) {
-        List<TradePlan> plans = jdbc.query(PLAN_SELECT + " where id = ?", (rs, row) -> plan(rs), planId);
+        List<TradePlan> plans =
+                jdbc.query(
+                        PLAN_SELECT + " where user_id = ? and id = ?",
+                        (rs, row) -> plan(rs),
+                        uid(),
+                        planId);
         if (plans.isEmpty()) {
             return null;
         }
@@ -146,8 +177,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     @Override
     public List<TradePlan> plans(String tradeDate) {
         return jdbc.query(
-                PLAN_SELECT + " where trade_date = ? order by version",
+                PLAN_SELECT + " where user_id = ? and trade_date = ? order by version",
                 (rs, row) -> plan(rs),
+                uid(),
                 tradeDate);
     }
 
@@ -155,8 +187,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     public long insertPlan(TradePlan plan) {
         return insert(
                 "insert into trade_plan"
-                        + " (trade_date, phase, version, notes, run_id, status, created_at)"
-                        + " values (?, ?, ?, ?, ?, ?, ?)",
+                        + " (user_id, trade_date, phase, version, notes, run_id, status, created_at)"
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?)",
+                uid(),
                 plan.tradeDate(),
                 plan.phase().dbValue(),
                 plan.version(),
@@ -168,30 +201,37 @@ public class TradingRepositoryImpl implements TradingRepository {
 
     @Override
     public void updatePlanStatus(long planId, String status) {
-        jdbc.update("update trade_plan set status = ? where id = ?", status, planId);
+        jdbc.update(
+                "update trade_plan set status = ? where user_id = ? and id = ?", status, uid(), planId);
     }
 
     @Override
     public void cancelPendingAgentItems(long planId) {
         jdbc.update(
                 "update trade_plan_item set status = 'CANCELLED', updated_at = ?"
-                        + " where plan_id = ? and status = 'PENDING' and source = 'AGENT'",
+                        + " where user_id = ? and plan_id = ? and status = 'PENDING' and source = 'AGENT'",
                 now(),
+                uid(),
                 planId);
     }
 
     @Override
     public List<PlanItem> pendingAutoSellItems(long planId) {
         return jdbc.query(
-                ITEM_SELECT + " where plan_id = ? and source = 'AUTO' and status = 'PENDING'",
+                ITEM_SELECT + " where user_id = ? and plan_id = ? and source = 'AUTO' and status = 'PENDING'",
                 (rs, row) -> item(rs),
+                uid(),
                 planId);
     }
 
     @Override
     public PlanItem planItem(long planItemId) {
         List<PlanItem> items =
-                jdbc.query(ITEM_SELECT + " where id = ?", (rs, row) -> item(rs), planItemId);
+                jdbc.query(
+                        ITEM_SELECT + " where user_id = ? and id = ?",
+                        (rs, row) -> item(rs),
+                        uid(),
+                        planItemId);
         return items.isEmpty() ? null : items.get(0);
     }
 
@@ -200,10 +240,11 @@ public class TradingRepositoryImpl implements TradingRepository {
         String stamp = now();
         return insert(
                 "insert into trade_plan_item"
-                        + " (plan_id, code, name, side, trigger_price_cents, shares,"
+                        + " (user_id, plan_id, code, name, side, trigger_price_cents, shares,"
                         + " stop_loss_cents, take_profit_cents, reason, status, source,"
                         + " filled_shares, filled_price_cents, order_id, note, created_at, updated_at)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                uid(),
                 item.planId(),
                 item.code(),
                 item.name(),
@@ -229,7 +270,7 @@ public class TradingRepositoryImpl implements TradingRepository {
                 "update trade_plan_item set name = ?, side = ?, trigger_price_cents = ?,"
                         + " shares = ?, stop_loss_cents = ?, take_profit_cents = ?, reason = ?,"
                         + " status = ?, source = ?, filled_shares = ?, filled_price_cents = ?,"
-                        + " order_id = ?, note = ?, updated_at = ? where id = ?",
+                        + " order_id = ?, note = ?, updated_at = ? where user_id = ? and id = ?",
                 item.name(),
                 item.side().name(),
                 item.triggerPriceCents(),
@@ -244,6 +285,7 @@ public class TradingRepositoryImpl implements TradingRepository {
                 item.orderId(),
                 item.note(),
                 now(),
+                uid(),
                 item.id());
     }
 
@@ -252,10 +294,11 @@ public class TradingRepositoryImpl implements TradingRepository {
         return jdbc.update(
                         "update trade_plan_item set status = 'FILLED', filled_shares = ?,"
                                 + " filled_price_cents = ?, updated_at = ?"
-                                + " where id = ? and status = 'PENDING'",
+                                + " where user_id = ? and id = ? and status = 'PENDING'",
                         filledShares,
                         priceCents,
                         now(),
+                        uid(),
                         planItemId)
                 > 0;
     }
@@ -264,10 +307,11 @@ public class TradingRepositoryImpl implements TradingRepository {
     public long insertOrder(TradeOrder order) {
         return insert(
                 "insert into trade_order"
-                        + " (trade_date, plan_item_id, code, name, side, price_cents, shares,"
+                        + " (user_id, trade_date, plan_item_id, code, name, side, price_cents, shares,"
                         + " amount_cents, fee_cents, tax_cents, realized_pnl_cents, reason,"
                         + " quote_time, created_at)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                uid(),
                 order.tradeDate(),
                 order.planItemId(),
                 order.code(),
@@ -289,8 +333,9 @@ public class TradingRepositoryImpl implements TradingRepository {
         return jdbc.query(
                 "select id, trade_date, plan_item_id, code, name, side, price_cents, shares,"
                         + " amount_cents, fee_cents, tax_cents, realized_pnl_cents, reason, quote_time"
-                        + " from trade_order where trade_date = ? order by id",
+                        + " from trade_order where user_id = ? and trade_date = ? order by id",
                 (rs, row) -> order(rs),
+                uid(),
                 tradeDate);
     }
 
@@ -299,8 +344,9 @@ public class TradingRepositoryImpl implements TradingRepository {
         Long value =
                 jdbc.queryForObject(
                         "select coalesce(sum(realized_pnl_cents), 0) from trade_order"
-                                + " where trade_date = ? and side = 'SELL'",
+                                + " where user_id = ? and trade_date = ? and side = 'SELL'",
                         Long.class,
+                        uid(),
                         tradeDate);
         return value == null ? 0 : value;
     }
@@ -308,8 +354,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     @Override
     public void saveJournal(JournalEntry journal) {
         insert(
-                "insert into trade_journal (trade_date, phase, text, run_id, created_at)"
-                        + " values (?, ?, ?, ?, ?)",
+                "insert into trade_journal (user_id, trade_date, phase, text, run_id, created_at)"
+                        + " values (?, ?, ?, ?, ?, ?)",
+                uid(),
                 journal.tradeDate(),
                 journal.phase().dbValue(),
                 journal.text(),
@@ -321,8 +368,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     public List<JournalEntry> journals(String tradeDate) {
         return jdbc.query(
                 "select id, trade_date, phase, text, run_id from trade_journal"
-                        + " where trade_date = ? order by id",
+                        + " where user_id = ? and trade_date = ? order by id",
                 (rs, row) -> journal(rs),
+                uid(),
                 tradeDate);
     }
 
@@ -330,8 +378,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     public List<JournalEntry> recentJournals(int limit) {
         return jdbc.query(
                 "select id, trade_date, phase, text, run_id from trade_journal"
-                        + " order by id desc limit ?",
+                        + " where user_id = ? order by id desc limit ?",
                 (rs, row) -> journal(rs),
+                uid(),
                 Math.max(1, limit));
     }
 
@@ -339,13 +388,14 @@ public class TradingRepositoryImpl implements TradingRepository {
     public void savePhase(PhaseRecord phase) {
         jdbc.update(
                 "insert into trading_phase"
-                        + " (trade_date, phase, status, started_at, finished_at, run_id,"
+                        + " (user_id, trade_date, phase, status, started_at, finished_at, run_id,"
                         + " payload_json, error)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, ?)"
-                        + " on conflict(trade_date, phase) do update set status = excluded.status,"
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        + " on conflict(user_id, trade_date, phase) do update set status = excluded.status,"
                         + " started_at = excluded.started_at, finished_at = excluded.finished_at,"
                         + " run_id = excluded.run_id, payload_json = excluded.payload_json,"
                         + " error = excluded.error",
+                uid(),
                 phase.tradeDate(),
                 phase.phase().dbValue(),
                 phase.status(),
@@ -360,8 +410,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     public PhaseRecord phase(String tradeDate, TradingPhase phase) {
         List<PhaseRecord> rows =
                 jdbc.query(
-                        PHASE_SELECT + " where trade_date = ? and phase = ?",
+                        PHASE_SELECT + " where user_id = ? and trade_date = ? and phase = ?",
                         (rs, row) -> phaseRow(rs),
+                        uid(),
                         tradeDate,
                         phase.dbValue());
         return rows.isEmpty() ? null : rows.get(0);
@@ -370,20 +421,26 @@ public class TradingRepositoryImpl implements TradingRepository {
     @Override
     public PhaseRecord phaseById(long id) {
         List<PhaseRecord> rows =
-                jdbc.query(PHASE_SELECT + " where id = ?", (rs, row) -> phaseRow(rs), id);
+                jdbc.query(
+                        PHASE_SELECT + " where user_id = ? and id = ?",
+                        (rs, row) -> phaseRow(rs),
+                        uid(),
+                        id);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     @Override
     public List<PhaseRecord> phases(String tradeDate) {
         return jdbc.query(
-                PHASE_SELECT + " where trade_date = ? order by id",
+                PHASE_SELECT + " where user_id = ? and trade_date = ? order by id",
                 (rs, row) -> phaseRow(rs),
+                uid(),
                 tradeDate);
     }
 
     @Override
     public int markRunningPhasesError(String error) {
+        // 进程重启打断的是所有人的阶段，这里不按用户过滤，也不把内容读出来。
         return jdbc.update(
                 "update trading_phase set status = 'ERROR', error = ?, finished_at = ?"
                         + " where status = 'RUNNING'",
@@ -395,9 +452,11 @@ public class TradingRepositoryImpl implements TradingRepository {
     public int expirePendingItems(String tradeDate) {
         return jdbc.update(
                 "update trade_plan_item set status = 'EXPIRED', updated_at = ?"
-                        + " where status = 'PENDING' and plan_id in"
-                        + " (select id from trade_plan where trade_date = ?)",
+                        + " where user_id = ? and status = 'PENDING' and plan_id in"
+                        + " (select id from trade_plan where user_id = ? and trade_date = ?)",
                 now(),
+                uid(),
+                uid(),
                 tradeDate);
     }
 
@@ -406,8 +465,9 @@ public class TradingRepositoryImpl implements TradingRepository {
         List<TickRecord> rows =
                 jdbc.query(
                         "select id, trade_date, checked_at, quotes_json, executed_json, error"
-                                + " from trading_tick where trade_date = ? order by id desc limit 1",
+                                + " from trading_tick where user_id = ? and trade_date = ? order by id desc limit 1",
                         (rs, row) -> tick(rs),
+                        uid(),
                         tradeDate);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -416,8 +476,9 @@ public class TradingRepositoryImpl implements TradingRepository {
     public void saveTick(TickRecord tick) {
         insert(
                 "insert into trading_tick"
-                        + " (trade_date, checked_at, quotes_json, executed_json, error)"
-                        + " values (?, ?, ?, ?, ?)",
+                        + " (user_id, trade_date, checked_at, quotes_json, executed_json, error)"
+                        + " values (?, ?, ?, ?, ?, ?)",
+                uid(),
                 tick.tradeDate(),
                 tick.checkedAt(),
                 tick.quotesJson(),
@@ -431,8 +492,9 @@ public class TradingRepositoryImpl implements TradingRepository {
                 jdbc.query(
                         "select trade_date, cash_cents, market_value_cents, equity_cents,"
                                 + " day_pnl_cents, prices_json from trading_equity"
-                                + " where trade_date = ?",
+                                + " where user_id = ? and trade_date = ?",
                         (rs, row) -> equityRow(rs),
+                        uid(),
                         tradeDate);
         return rows.isEmpty() ? null : rows.get(0);
     }
@@ -441,22 +503,25 @@ public class TradingRepositoryImpl implements TradingRepository {
     public List<EquitySnapshot> equitySeries() {
         return jdbc.query(
                 "select trade_date, cash_cents, market_value_cents, equity_cents,"
-                        + " day_pnl_cents, prices_json from trading_equity order by trade_date",
-                (rs, row) -> equityRow(rs));
+                        + " day_pnl_cents, prices_json from trading_equity where user_id = ?"
+                        + " order by trade_date",
+                (rs, row) -> equityRow(rs),
+                uid());
     }
 
     @Override
     public void saveEquity(EquitySnapshot snapshot) {
         jdbc.update(
                 "insert into trading_equity"
-                        + " (trade_date, cash_cents, market_value_cents, equity_cents,"
+                        + " (user_id, trade_date, cash_cents, market_value_cents, equity_cents,"
                         + " day_pnl_cents, prices_json, created_at)"
-                        + " values (?, ?, ?, ?, ?, ?, ?)"
-                        + " on conflict(trade_date) do update set cash_cents = excluded.cash_cents,"
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?)"
+                        + " on conflict(user_id, trade_date) do update set cash_cents = excluded.cash_cents,"
                         + " market_value_cents = excluded.market_value_cents,"
                         + " equity_cents = excluded.equity_cents,"
                         + " day_pnl_cents = excluded.day_pnl_cents,"
                         + " prices_json = excluded.prices_json",
+                uid(),
                 snapshot.tradeDate(),
                 snapshot.cashCents(),
                 snapshot.marketValueCents(),
@@ -470,11 +535,14 @@ public class TradingRepositoryImpl implements TradingRepository {
     public List<String> tradeDates(int limit) {
         return jdbc.queryForList(
                 "select trade_date from ("
-                        + " select trade_date from trading_phase"
-                        + " union select trade_date from trading_equity"
-                        + " union select trade_date from trade_order)"
+                        + " select trade_date from trading_phase where user_id = ?"
+                        + " union select trade_date from trading_equity where user_id = ?"
+                        + " union select trade_date from trade_order where user_id = ?)"
                         + " order by trade_date desc limit ?",
                 String.class,
+                uid(),
+                uid(),
+                uid(),
                 Math.max(1, limit));
     }
 
@@ -496,7 +564,11 @@ public class TradingRepositoryImpl implements TradingRepository {
                     + " payload_json, error from trading_phase";
 
     private List<PlanItem> items(long planId) {
-        return jdbc.query(ITEM_SELECT + " where plan_id = ? order by id", (rs, row) -> item(rs), planId);
+        return jdbc.query(
+                ITEM_SELECT + " where user_id = ? and plan_id = ? order by id",
+                (rs, row) -> item(rs),
+                uid(),
+                planId);
     }
 
     private long insert(String sql, Object... args) {

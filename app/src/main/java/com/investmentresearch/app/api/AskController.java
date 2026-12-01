@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.investmentresearch.app.config.AssistantConfig;
 import com.investmentresearch.core.agent.AssistantEngine;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.service.AskService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.LinkedHashMap;
@@ -55,10 +56,12 @@ public class AskController {
 
         SseEmitter emitter = new SseEmitter(TIMEOUT_MS);
         Long conversationId = conversationId(request.conversationId());
+        // 工作线程不继承请求上的用户；先抄下来，再在那边装上。
+        ActingUser.Principal principal = ActingUser.require();
         FutureTask<Void> task =
                 new FutureTask<>(
                         () -> {
-                            stream(emitter, conversationId, question);
+                            ActingUser.run(principal, () -> stream(emitter, conversationId, question));
                             return null;
                         });
         // 超时后页面已经收不到结果，中断工作线程，别让它继续占用虚拟线程和上游。

@@ -5,7 +5,9 @@ import com.investmentresearch.core.agent.StreamListener;
 import com.investmentresearch.core.agent.ToolEvent;
 import com.investmentresearch.core.domain.trade.PhaseRecord;
 import com.investmentresearch.core.domain.trade.TradingPhase;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.port.TradingRepository;
+import com.investmentresearch.core.port.UserDirectory;
 import com.investmentresearch.core.trading.MarketSession;
 import com.investmentresearch.core.trading.TradingDayGate;
 import com.investmentresearch.core.trading.TradingExecutor;
@@ -23,8 +25,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -46,11 +48,12 @@ public final class TradingScheduler {
     private final TradingDayGate gate;
     private final TradingRepository repo;
     private final TradingBroadcaster broadcaster;
+    private final UserDirectory users;
     private final TradingProperties props;
     private final Clock clock;
 
     private final AtomicBoolean phaseRunning = new AtomicBoolean();
-    private final AtomicReference<String> premarketRetriedDate = new AtomicReference<>();
+    private final java.util.Set<String> premarketRetried = ConcurrentHashMap.newKeySet();
     private final ExecutorService phaseExecutor =
             Executors.newSingleThreadExecutor(
                     runnable -> {
@@ -69,6 +72,7 @@ public final class TradingScheduler {
             TradingDayGate gate,
             TradingRepository repo,
             TradingBroadcaster broadcaster,
+            UserDirectory users,
             TradingProperties props,
             Clock clock) {
         this.service = service;
@@ -76,8 +80,19 @@ public final class TradingScheduler {
         this.gate = gate;
         this.repo = repo;
         this.broadcaster = broadcaster;
+        this.users = users;
         this.props = props;
         this.clock = clock;
+    }
+
+    private void eachUser(Runnable action) {
+        for (ActingUser.Principal principal : users.list()) {
+            try {
+                ActingUser.run(principal, action);
+            } catch (RuntimeException error) {
+                LOG.warn("用户 {} 的交易任务失败", principal.id(), error);
+            }
+        }
     }
 
     /** 09:25–09:45 探针窗口：确认交易日才跑盘前；09:45 仍确认不了就判休市。 */
@@ -86,6 +101,10 @@ public final class TradingScheduler {
         if (!props.enabled()) {
             return;
         }
+        eachUser(this::preMarketForUser);
+    }
+
+    private void preMarketForUser() {
         LocalDate today = gate.today();
         TradingDayGate.Status status = gate.status(today);
         if (status == TradingDayGate.Status.UNCONFIRMED) {
@@ -118,8 +137,8 @@ public final class TradingScheduler {
             return;
         }
         // 盘前失败每天只在 09:45 重试一次；进程跨天运行时标志要跟着日期走
-        if (!now.isBefore(HOLIDAY_CUTOFF) && !date.equals(premarketRetriedDate.get())) {
-            premarketRetriedDate.set(date);
+        String retryKey = ActingUser.requireId() + ":" + date;
+        if (!now.isBefore(HOLIDAY_CUTOFF) && premarketRetried.add(retryKey)) {
             runPhase(date, TradingPhase.PRE_MARKET);
         }
     }
@@ -129,7 +148,7 @@ public final class TradingScheduler {
         if (!tradingDay()) {
             return;
         }
-        runPhase(date(), TradingPhase.MIDDAY);
+        eachUser(() -> runPhase(date(), TradingPhase.MIDDAY));
     }
 
     /** 收盘先过期未成交项，再让模型复盘（权益快照由 TradingService 在调用前写入）。 */
@@ -139,8 +158,11 @@ public final class TradingScheduler {
             return;
         }
         String date = date();
-        repo.expirePendingItems(date);
-        runPhase(date, TradingPhase.CLOSE);
+        eachUser(
+                () -> {
+                    repo.expirePendingItems(date);
+                    runPhase(date, TradingPhase.CLOSE);
+                });
     }
 
     @Scheduled(fixedDelayString = "#{${app.trading.poll-seconds:10} * 1000}")
@@ -158,9 +180,13 @@ public final class TradingScheduler {
         if (gate.status(today) != TradingDayGate.Status.TRADING) {
             return;
         }
+        eachUser(() -> tickUser(today.toString()));
+    }
+
+    private void tickUser(String date) {
         TradingExecutor.TickResult result;
         try {
-            result = executor.tick(today.toString());
+            result = executor.tick(date);
         } catch (RuntimeException error) {
             publish(error("盘中轮询失败：" + message(error)));
             return;
@@ -191,6 +217,10 @@ public final class TradingScheduler {
         if (!props.enabled()) {
             return;
         }
+        eachUser(this::catchUpUser);
+    }
+
+    private void catchUpUser() {
         LocalTime now = now();
         if (!MarketSession.inCatchUpWindow(now)) {
             return;
@@ -220,23 +250,32 @@ public final class TradingScheduler {
             LOG.info("{} {} 阶段正在运行，跳过本次触发", date, phase.dbValue());
             return;
         }
+        ActingUser.Principal principal = ActingUser.require();
         Future<?> future =
                 phaseExecutor.submit(
                         () -> {
-                            publish(phaseEvent("started", date, phase, "RUNNING"));
-                            try {
-                                service.runPhase(date, phase, listener());
-                            } catch (RuntimeException error) {
-                                LOG.warn("{} {} 阶段异常退出", date, phase.dbValue(), error);
-                            } finally {
-                                PhaseRecord done = repo.phase(date, phase);
-                                publish(
-                                        phaseEvent(
-                                                "finished",
-                                                date,
-                                                phase,
-                                                done == null ? "UNKNOWN" : done.status()));
-                            }
+                            ActingUser.run(
+                                    principal,
+                                    () -> {
+                                        publish(phaseEvent("started", date, phase, "RUNNING"));
+                                        try {
+                                            service.runPhase(date, phase, listener());
+                                        } catch (RuntimeException error) {
+                                            LOG.warn(
+                                                    "{} {} 阶段异常退出",
+                                                    date,
+                                                    phase.dbValue(),
+                                                    error);
+                                        } finally {
+                                            PhaseRecord done = repo.phase(date, phase);
+                                            publish(
+                                                    phaseEvent(
+                                                            "finished",
+                                                            date,
+                                                            phase,
+                                                            done == null ? "UNKNOWN" : done.status()));
+                                        }
+                                    });
                             return null;
                         });
         try {
@@ -327,7 +366,7 @@ public final class TradingScheduler {
 
     private void publish(Map<String, Object> event) {
         try {
-            broadcaster.publish(event);
+            broadcaster.publish(ActingUser.requireId(), event);
         } catch (RuntimeException error) {
             LOG.warn("交易 SSE 广播失败", error);
         }

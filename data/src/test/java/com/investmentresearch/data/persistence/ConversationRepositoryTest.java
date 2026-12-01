@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.core.toolkit.GlobalConfigUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.domain.Conversation;
 import com.investmentresearch.core.domain.StoredMessage;
 import com.investmentresearch.core.port.ConversationRepository;
@@ -61,6 +62,7 @@ class ConversationRepositoryTest {
         configuration.addMapper(MessageMapper.class);
         SqlSessionFactory factory = new MybatisSqlSessionFactoryBuilder().build(configuration);
         session = factory.openSession(true);
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
         repository =
                 new ConversationRepositoryImpl(
                         session.getMapper(ConversationMapper.class),
@@ -70,7 +72,10 @@ class ConversationRepositoryTest {
 
     @AfterEach
     void tearDown() {
-        session.close();
+        ActingUser.clear();
+        if (session != null) {
+            session.close();
+        }
     }
 
     @Test
@@ -171,6 +176,28 @@ class ConversationRepositoryTest {
         assertThat(repository.messages(id))
                 .extracting(StoredMessage::role)
                 .containsExactly("user");
+    }
+
+    @Test
+    void another_user_cannot_read_or_delete_the_conversation() throws Exception {
+        long id = repository.create("机密", "600519", "贵州茅台");
+        repository.append(id, "user", Map.of("text", "只有主人看得到"));
+        try (Connection connection = DriverManager.getConnection(url);
+                Statement statement = connection.createStatement()) {
+            statement.executeUpdate(
+                    "INSERT INTO app_user (username, password_hash, role, failed_attempts, created_at)"
+                            + " VALUES ('ada', 'x', 'USER', 0, '2026-01-01T00:00:00.000000')");
+        }
+
+        ActingUser.set(new ActingUser.Principal(2, "ada", "USER"));
+        assertThat(repository.recent("", 10)).isEmpty();
+        assertThat(repository.find(id)).isEmpty();
+        assertThat(repository.messages(id)).isEmpty();
+        repository.delete(id);
+
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+        assertThat(repository.find(id)).isPresent();
+        assertThat(repository.messages(id)).hasSize(1);
     }
 
     @Test

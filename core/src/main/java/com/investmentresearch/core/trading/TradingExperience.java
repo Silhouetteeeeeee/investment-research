@@ -1,5 +1,6 @@
 package com.investmentresearch.core.trading;
 
+import com.investmentresearch.core.auth.ActingUser;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -29,7 +30,11 @@ public final class TradingExperience {
     }
 
     public Path file() {
-        return dir.resolve("experience.md");
+        return home().resolve("experience.md");
+    }
+
+    private Path home() {
+        return dir.resolve(Long.toString(ActingUser.requireId()));
     }
 
     public String read() {
@@ -69,10 +74,11 @@ public final class TradingExperience {
             throw new IllegalArgumentException("经验文档超过 " + MAX_CHARS + " 字符，请先删减");
         }
         Path file = file();
-        Path backup = dir.resolve("experience.md.bak");
-        Path temp = dir.resolve("experience.md.tmp");
+        Path home = home();
+        Path backup = home.resolve("experience.md.bak");
+        Path temp = home.resolve("experience.md.tmp");
         try {
-            Files.createDirectories(dir);
+            Files.createDirectories(home);
             if (Files.isRegularFile(file)) {
                 Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING);
             }

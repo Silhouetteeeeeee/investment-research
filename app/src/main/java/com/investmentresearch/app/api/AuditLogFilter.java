@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -20,7 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * 每个 /api 请求写一行 JSON 审计日志，方便按时间、路径、状态回查。
  *
- * <p>刻意不记录请求体、查询串和 Authorization 头：问题内容可能含用户隐私，令牌更不能落盘。
+ * <p>刻意不记录请求体、查询串和会话 Cookie：问题内容可能含用户隐私，令牌更不能落盘。
  * 过滤器排在 Spring Security 之前，因此 401 也会留下记录。
  *
  * <p>shortcut: SSE 只记录建流（{@code async=true}），流内成败看 {@code var/runs}；要覆盖流结束需加 AsyncListener。
@@ -85,12 +86,21 @@ public final class AuditLogFilter extends OncePerRequestFilter {
         }
     }
 
-    /** 认证失败时区分「没带令牌」与「令牌不对」，两者排查方向不同。 */
+    /** 认证失败时区分「没带会话」与「会话不对」，两者排查方向不同。不记录 Cookie 的值。 */
     private static String authOf(HttpServletRequest request, int status) {
         if (status != HttpServletResponse.SC_UNAUTHORIZED) {
             return "ok";
         }
-        String header = request.getHeader("Authorization");
-        return header == null || header.isBlank() ? "missing" : "invalid";
+        Cookie[] cookies = request.getCookies();
+        if (cookies != null) {
+            for (Cookie cookie : cookies) {
+                if ("IR_SESSION".equals(cookie.getName())
+                        && cookie.getValue() != null
+                        && !cookie.getValue().isBlank()) {
+                    return "invalid";
+                }
+            }
+        }
+        return "missing";
     }
 }

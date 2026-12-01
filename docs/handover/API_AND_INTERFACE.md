@@ -4,12 +4,16 @@
 
 ## 1. HTTP 接口
 
-鉴权：除公开路径外，所有请求必须带 `Authorization: Bearer <APP_API_TOKEN>`，否则 401 `{"error":"unauthorized"}`（UTF-8）。公开路径见 `app/.../security/SecurityConfig.java:20-33`。
+鉴权：用户名 + 密码登录，`POST /api/login` 签发 `HttpOnly` Cookie `IR_SESSION`（空闲 12 小时，绝对 7 天）。除公开路径和 `POST /api/login`、`POST /api/logout` 外，请求必须带有效会话，否则 401 `{"error":"unauthorized"}`。`/api/admin/**` 还要主人角色，否则 403。公开路径见 `SecurityConfig`。没有公开注册；主人用 `POST /api/admin/users` 开户。密码至少 12 位且同时含字母和数字，BCrypt 强度 12，超过 72 字节直接拒绝。连续 5 次密码错误起按 30 秒翻倍锁定，最长 1 小时；同一来源地址 15 分钟内 20 次失败也会退避。
 
-审计：除 `/api/metrics`（监控页 3 秒轮询，避免刷屏）外，每个 `/api/**` 请求由 `AuditLogFilter` 写一行 JSON 到 `var/logs/audit.log`（方法、路径、状态、耗时、来源 IP、鉴权结果、是否异步），不记录请求体、查询串和 `Authorization` 头。
+审计：除 `/api/metrics`（监控页 3 秒轮询，避免刷屏）外，每个 `/api/**` 请求由 `AuditLogFilter` 写一行 JSON（方法、路径、状态、耗时、来源 IP、鉴权结果、是否异步），不记录请求体、查询串和会话 Cookie。
 
 | 方法 | 路径 | 控制器 | 说明 |
 | --- | --- | --- | --- |
+| POST | `/api/login` | `AuthController` | `{username,password}` → 200 和 `Set-Cookie`；密码错 401 `invalid_credentials`；锁定 429 `locked` |
+| POST | `/api/logout` | `AuthController` | 删除服务端会话并清 Cookie |
+| GET | `/api/me` | `AuthController` | 当前用户 `{id,username,role}` |
+| POST | `/api/admin/users` | `AuthController` | 主人创建用户；弱密码 400，重名 409 |
 | GET | `/health` | `HealthController` | `text/plain` 返回 `ok`，免鉴权 |
 | GET | `/`、`/index.html`、`/app.js`、`/styles.css`、`/boot.js`、`/assets/**` | 静态资源 | 由 `spring.web.resources.static-locations=file:./frontend/` 托管 |
 | POST | `/api/ask` | `AskController` | 提问，SSE 流；`Content-Type: text/event-stream` |
