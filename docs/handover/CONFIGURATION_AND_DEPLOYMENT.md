@@ -24,7 +24,14 @@
 | `APP_DATA_DIR` | 否 | `./var` | 运行数据根目录：`app.db`、`runs/`、`sessions/`、`workspace/` | `app/.../Application.java`、`AssistantConfig`、`application.yml` |
 | `APP_SKILLS_DIR` | 否 | `./skills` | `skills/<name>/SKILL.md` 所在目录 | `AssistantConfig.agentProperties` |
 | `APP_MEMORY_IMPORT` | 否 | 空 | Python 版 `research_memory.db` 的**文件路径**；启动时若档案为空则一次性导入 | `app/.../config/MemoryImportRunner.java` |
-| `APP_TRADING_ENABLED` | 否 | `true` | 后台模拟交易总开关；`false` 时盘前/午盘/收盘/盘中轮询与启动补跑全部不运行 | `application.yml` → `app.trading.enabled`；`app/.../config/TradingProperties.java` |
+| `APP_TRADING_ENABLED` | 否 | `false` | 后台模拟交易总开关，**默认关闭**（要跑模拟盘才设 `true`）；`false` 时盘前/午盘/收盘/盘中轮询与启动补跑全部不运行 | `application.yml` → `app.trading.enabled`；`app/.../config/TradingProperties.java` |
+| `APP_QUOTA_MAX_QUESTION_CHARS` | 否 | `4000` | 单次问题最长字数（按码点）。`<=0` 不限制 | `app.quota.max-question-chars`；`QuotaProperties` / `UsageGovernor` |
+| `APP_QUOTA_PER_CALLER_INFLIGHT` | 否 | `1` | 每个调用方同时进行中的提问数。`<=0` 不限制 | 同上 |
+| `APP_QUOTA_PER_CALLER_PER_MINUTE` | 否 | `6` | 每个调用方每 60 秒最多提问数（滑动窗口）。`<=0` 不限制 | 同上 |
+| `APP_QUOTA_PER_CALLER_PER_DAY` | 否 | `40` | 每个调用方每个上海自然日最多提问数。`<=0` 不限制 | 同上 |
+| `APP_QUOTA_GLOBAL_INFLIGHT` | 否 | `4` | 全进程同时进行中的提问数，与上游 4 个并发许可对齐。`<=0` 不限制 | 同上 |
+| `APP_QUOTA_DAILY_MODEL_TOKENS` | 否 | `1500000` | 全进程每个上海自然日的模型 token 上限（API 回报的 prompt+completion）。打穿后下一轮模型调用停，页面收到「今日模型额度已用完」。`<=0` 不限制 | 同上 |
+| `APP_QUOTA_DAILY_WEB_SEARCHES` | 否 | `80` | 全进程每个上海自然日的联网搜索次数，低于百度每天 100 次免费额度。用尽后不再打上游，并停掉这次研究。`<=0` 不限制 | 同上 |
 | `APP_TRADING_POLL_SECONDS` | 否 | `10` | 盘中轮询间隔（秒）；`<=0` 回落 10 | `app.trading.poll-seconds`；`TradingProperties` |
 | `APP_TRADING_PHASE_TIMEOUT_MINUTES` | 否 | `15` | 单个阶段最长运行时间（分钟）；超时把阶段写成 `ERROR` | `app.trading.phase-timeout-minutes`；`TradingScheduler` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 否 | 空（= 不启用 tracing） | collector 根地址，代码自动补 `/v1/traces`；也可直接填完整地址 | `app/.../config/TracingConfig.java` |
@@ -48,7 +55,8 @@ Tracing 只导出 traces（`invoke_agent` / `chat` / `execute_tool` span，来�
 | `spring.flyway.locations` | `classpath:db/migration/sqlite` | 迁移脚本目录（在 `data` 模块资源里） |
 | `spring.web.resources.static-locations` | `file:./frontend/` | 以进程工作目录为基准托管静态页 |
 | `app.api-token` | `${APP_API_TOKEN:}` | 令牌；空白 → 启动失败 |
-| `app.trading.enabled` | `${APP_TRADING_ENABLED:true}` | 交易总开关 |
+| `app.trading.enabled` | `${APP_TRADING_ENABLED:false}` | 交易总开关，默认关闭，显式 `true` 才跑 |
+| `app.quota.*` | 见上表环境变量 | 提问限额与每日模型/搜索预算。调用方键是当前 principal 名（今天是令牌的 `api-token`，账号落地后换成用户 id）。计数在进程内存里，上海时区 0 点重置，重启也清零 |
 | `app.trading.poll-seconds` | `10` | 盘中轮询间隔；`@Scheduled(fixedDelayString)` 启动时解析（可用 `APP_TRADING_POLL_SECONDS` 覆盖） |
 | `app.trading.phase-timeout-minutes` | 未写（默认 15） | `TradingProperties` 紧凑构造器兜底，可用 `APP_TRADING_PHASE_TIMEOUT_MINUTES` 覆盖 |
 | `server.shutdown` | `graceful` | SIGTERM 时等待在途请求（含 SSE） |

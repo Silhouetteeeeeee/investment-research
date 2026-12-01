@@ -15,7 +15,8 @@
 | `APP_DATA_DIR` | 否 | SQLite 和运行数据目录，默认 `./var`（相对启动目录）。 |
 | `APP_SKILLS_DIR` | 否 | `skills/` 所在目录，默认 `./skills`（相对启动目录）。 |
 | `APP_MEMORY_IMPORT` | 否 | Python 版 `research_memory.db` 的文件路径；启动时在档案为空的前提下一次性导入。 |
-| `APP_TRADING_ENABLED` | 否 | 后台模拟交易开关，默认 `true`；设成 `false` 后盘前/午盘/收盘与盘中轮询都不运行。 |
+| `APP_TRADING_ENABLED` | 否 | 后台模拟交易开关，**默认关闭**。设成 `true` 后才跑盘前/午盘/收盘与盘中轮询。 |
+| `APP_QUOTA_*` | 否 | 提问限额与每日模型/搜索预算，见 `docs/handover/CONFIGURATION_AND_DEPLOYMENT.md`。`<=0` 关闭对应项。 |
 | `app.trading.poll-seconds` | 否 | 盘中等价轮询间隔（秒），默认 10；可用 `APP_TRADING_POLL_SECONDS` 覆盖。 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 否 | OTLP/HTTP collector 根地址（自动补 `/v1/traces`）；留空则不启用 tracing。可选 `OTEL_SERVICE_NAME`、`OTEL_TRACES_SAMPLER_ARG`、`OTEL_SDK_DISABLED`。 |
 

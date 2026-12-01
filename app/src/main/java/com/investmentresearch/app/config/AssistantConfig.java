@@ -24,6 +24,8 @@ import com.investmentresearch.core.port.PeerPort;
 import com.investmentresearch.core.port.ResearchMemoryPort;
 import com.investmentresearch.core.port.ReviewPort;
 import com.investmentresearch.core.port.RunStore;
+import com.investmentresearch.core.quota.QuotaLimits;
+import com.investmentresearch.core.quota.UsageGovernor;
 import com.investmentresearch.core.port.PledgePort;
 import com.investmentresearch.core.port.ResearchNotesPort;
 import com.investmentresearch.core.port.ResearchPort;
@@ -77,13 +79,16 @@ import com.investmentresearch.core.tool.ToolSchemas;
 import com.investmentresearch.core.tool.ValuationTool;
 import com.investmentresearch.core.tool.WebSearchTool;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 /** Wires the assistant graph over the already-scanned data adapters. */
 @Configuration
+@EnableConfigurationProperties(QuotaProperties.class)
 public class AssistantConfig {
     private static final String MISSING_KEY = "请先设置环境变量 DEEPSEEK_API_KEY";
 
@@ -129,7 +134,8 @@ public class AssistantConfig {
             StrategyPort strategy,
             ReviewPort review,
             ResearchMemoryPort memory,
-            SearchPort search) {
+            SearchPort search,
+            UsageGovernor governor) {
         return new ToolRegistry(
                 List.of(
                         new ResolveCompanyTool(directory, resolver, schemas),
@@ -165,7 +171,7 @@ public class AssistantConfig {
                         new UpdateResearchRecordTool(memory, resolver, schemas),
                         new RecordConclusionChangeTool(memory, resolver, schemas),
                         // Java 新增工具，Python 侧没有同名实现
-                        new WebSearchTool(search, schemas)),
+                        new WebSearchTool(search, schemas, governor)),
                 new ToolMetrics());
     }
 
@@ -197,14 +203,24 @@ public class AssistantConfig {
     }
 
     @Bean
+    public UsageGovernor usageGovernor(QuotaProperties quota) {
+        QuotaLimits limits = quota == null ? QuotaLimits.defaults() : quota.limits();
+        // 不另声明 Clock bean：交易侧已经有一个上海时区的 Clock，按类型注入会撞车。
+        return new UsageGovernor(limits, Clock.system(UsageGovernor.ZONE));
+    }
+
+    @Bean
     public AssistantEngine assistantEngine(
-            ToolRegistry tools, AgentProperties properties, Environment environment) {
+            ToolRegistry tools,
+            AgentProperties properties,
+            UsageGovernor governor,
+            Environment environment) {
         String apiKey = environment.getProperty("DEEPSEEK_API_KEY");
         if (apiKey == null || apiKey.isBlank()) {
             // 缺 key 不能拖垮容器；保留原因供 /api/ask 回「助手不可用」。
             return new UnavailableEngine(MISSING_KEY);
         }
-        return AgentFactory.create(tools, properties, apiKey);
+        return AgentFactory.create(tools, properties, apiKey, governor);
     }
 
     @Bean
@@ -213,8 +229,10 @@ public class AssistantConfig {
             AssistantEngine engine,
             QuestionRouter router,
             ContextMeter meter,
-            RunStore runStore) {
-        return new AskService(repository, engine, router, meter, runStore);
+            RunStore runStore,
+            UsageGovernor governor) {
+        return new AskService(
+                repository, engine, router, meter, runStore, Clock.systemUTC(), governor);
     }
 
     /** 缺 DEEPSEEK_API_KEY 时的占位引擎；reason 只含变量名，不含密钥值。 */

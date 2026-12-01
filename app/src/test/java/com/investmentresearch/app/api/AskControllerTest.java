@@ -26,6 +26,7 @@ import com.investmentresearch.core.port.RunStore;
 import com.investmentresearch.core.run.RunRecord;
 import com.investmentresearch.core.run.RunSummary;
 import com.investmentresearch.core.service.AskService;
+import com.investmentresearch.core.service.CallContext;
 import com.investmentresearch.core.service.ContextMeter;
 import com.investmentresearch.core.service.QuestionRouter;
 import java.io.IOException;
@@ -122,7 +123,7 @@ class AskControllerTest {
     }
 
     @Test
-    void sse_disconnect_does_not_abort_persistence() {
+    void sse_disconnect_cancels_the_ask_and_drops_the_new_conversation() {
         engine.result = answer();
         SseEmitter broken =
                 new SseEmitter() {
@@ -137,11 +138,43 @@ class AskControllerTest {
         assertThatCode(() -> service.ask(null, "东鹏饮料的营收怎么样", writer))
                 .doesNotThrowAnyException();
 
-        assertThat(repository.messages(1))
-                .extracting(StoredMessage::role)
-                .containsExactly("user", "assistant");
-        assertThat(repository.usages).containsKey(1L);
-        assertThat(runStore.written).hasSize(1);
+        assertThat(repository.find(1L)).isEmpty();
+        assertThat(repository.messages(1L)).isEmpty();
+        assertThat(repository.usages).isEmpty();
+        assertThat(runStore.written).isEmpty();
+    }
+
+    @Test
+    void client_disconnect_interrupts_the_background_worker() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch stopped = new CountDownLatch(1);
+        CallContext call = new CallContext("api-token");
+        FutureTask<Void> task =
+                new FutureTask<>(
+                        () -> {
+                            started.countDown();
+                            try {
+                                Thread.sleep(60_000);
+                            } catch (InterruptedException interrupted) {
+                                stopped.countDown();
+                            }
+                            return null;
+                        });
+        Thread worker = new Thread(task, "sse-disconnect-test");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+            AskController.disconnect(task, new SseEmitter(), call, new java.util.concurrent.atomic.AtomicBoolean());
+
+            assertThat(stopped.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(call.clientGone()).isTrue();
+            assertThat(task.isCancelled()).isTrue();
+        } finally {
+            task.cancel(true);
+            worker.interrupt();
+        }
     }
 
     @Test
@@ -344,6 +377,15 @@ class AskControllerTest {
             List<StoredMessage> rows = messages.get(conversationId);
             rows.add(new StoredMessage(role, payload));
             return rows.size();
+        }
+
+        @Override
+        public void deleteMessage(long conversationId, int seq) {
+            List<StoredMessage> rows = messages.get(conversationId);
+            if (rows == null || seq < 1 || seq > rows.size()) {
+                return;
+            }
+            rows.remove(seq - 1);
         }
 
         @Override

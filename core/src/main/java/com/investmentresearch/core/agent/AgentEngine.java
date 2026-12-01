@@ -9,9 +9,13 @@ import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.domain.ToolSchema;
 import com.investmentresearch.core.domain.TraceStep;
+import com.investmentresearch.core.quota.QuotaExceeded;
+import com.investmentresearch.core.quota.UsageGovernor;
 import com.investmentresearch.core.run.RunRecorder;
 import com.investmentresearch.core.run.RunRecord;
+import com.investmentresearch.core.service.ClientDisconnected;
 import com.investmentresearch.core.service.QuestionRouter;
+import com.investmentresearch.core.service.RunCancellation;
 import com.investmentresearch.core.tool.ToolRegistry;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
@@ -52,13 +56,19 @@ import io.agentscope.harness.agent.skill.runtime.SkillLoadTool;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +80,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import reactor.core.publisher.Flux;
@@ -110,6 +121,7 @@ public final class AgentEngine implements AssistantEngine {
 
     private final ToolRegistry tools;
     private final AgentProperties properties;
+    private final UsageGovernor governor;
     private final ToolCallCache cache = new ToolCallCache();
     private final CitationValidator citations = new CitationValidator();
     private final JsonFileAgentStateStore stateStore;
@@ -120,8 +132,17 @@ public final class AgentEngine implements AssistantEngine {
 
     public AgentEngine(
             ToolRegistry tools, AgentProperties properties, Supplier<Model> modelSupplier) {
+        this(tools, properties, modelSupplier, UsageGovernor.unlimited());
+    }
+
+    public AgentEngine(
+            ToolRegistry tools,
+            AgentProperties properties,
+            Supplier<Model> modelSupplier,
+            UsageGovernor governor) {
         this.tools = tools;
         this.properties = properties;
+        this.governor = governor == null ? UsageGovernor.unlimited() : governor;
         this.systemPrompt = loadPrompt(properties.promptResource());
         this.stateStore = new JsonFileAgentStateStore(properties.dataDir().resolve("sessions"));
         this.toolNames =
@@ -139,6 +160,35 @@ public final class AgentEngine implements AssistantEngine {
             String name,
             String question,
             StreamListener listener) {
+        return ask(conversationId, code, name, question, listener, RunCancellation::cancelled);
+    }
+
+    /** 测试可以直接传入断线标记；正式路径走 {@link RunCancellation}。 */
+    AskResult ask(
+            long conversationId,
+            String code,
+            String name,
+            String question,
+            StreamListener listener,
+            BooleanSupplier clientGone) {
+        BooleanSupplier gone = clientGone == null ? () -> false : clientGone;
+        // 断线时把会话目录还原成提问前的样子，避免模型上下文里留下页面上看不到的用户消息。
+        SessionSnapshot snapshot = captureSession(conversationId);
+        try {
+            return askLive(conversationId, code, name, question, listener, gone, snapshot);
+        } finally {
+            snapshot.deleteCopy();
+        }
+    }
+
+    private AskResult askLive(
+            long conversationId,
+            String code,
+            String name,
+            String question,
+            StreamListener listener,
+            BooleanSupplier clientGone,
+            SessionSnapshot snapshot) {
         RunRecorder recorder =
                 new RunRecorder(
                         // Python 用本地时间（datetime.now()），UTC 会让时间线差 8 小时
@@ -149,7 +199,7 @@ public final class AgentEngine implements AssistantEngine {
         recorder.start(conversationId, question);
         // Python api.py:71 —— 大盘问题不绑公司，否则工具会把「MARKET」当成公司名去解析
         String defaultCompany = QuestionRouter.MARKET_CODE.equals(code) ? "" : code;
-        RunState state = new RunState(conversationId, defaultCompany, listener, recorder);
+        RunState state = new RunState(conversationId, defaultCompany, listener, recorder, clientGone);
         // 续聊可引用上一轮的来源；压缩会把历史里的工具结果换成摘要，所以另存一份注册表
         Map<String, Source> registry = knownSources(conversationId);
         RuntimeContext context =
@@ -171,15 +221,19 @@ public final class AgentEngine implements AssistantEngine {
 
             agent.streamEvents(userMessage, context)
                     .doOnNext(
-                            event ->
-                                    handleEvent(
-                                            event,
-                                            state,
-                                            listener,
-                                            finalMessage,
-                                            streamed,
-                                            toolStartedAt,
-                                            issues))
+                            event -> {
+                                if (state.cancelled()) {
+                                    throw new ClientDisconnected();
+                                }
+                                handleEvent(
+                                        event,
+                                        state,
+                                        listener,
+                                        finalMessage,
+                                        streamed,
+                                        toolStartedAt,
+                                        issues);
+                            })
                     .blockLast();
 
             Msg result = finalMessage.get();
@@ -217,6 +271,21 @@ public final class AgentEngine implements AssistantEngine {
             // SSE 超时会中断工作线程，Reactor 停止后会恢复中断标记；先清掉，
             // 否则后面的运行记录落盘（NIO）会被 ClosedByInterruptException 打断。
             Thread.interrupted();
+            if (cancelled(clientGone, error)) {
+                restoreSession(conversationId, snapshot);
+                throw new ClientDisconnected();
+            }
+            QuotaExceeded quota = findCause(error, QuotaExceeded.class);
+            if (quota != null) {
+                recorder.recordThinking(state.thinking.toString());
+                recorder.finish("budget", quota.getMessage());
+                registry.putAll(state.sources);
+                saveKnownSources(conversationId, registry);
+                throw new QuotaExceeded(
+                        quota.getMessage(),
+                        recordedRun(recorder, issues),
+                        quota);
+            }
             if (error instanceof EngineFailure failure) {
                 throw failure;
             }
@@ -248,6 +317,102 @@ public final class AgentEngine implements AssistantEngine {
         List<Object> runIssues = (List<Object>) payload.get("issues");
         runIssues.addAll(issues);
         return new RunRecord((String) payload.get("run_id"), payload);
+    }
+
+    private static boolean cancelled(BooleanSupplier clientGone, Throwable error) {
+        if (clientGone != null && clientGone.getAsBoolean()) {
+            return true;
+        }
+        return findCause(error, ClientDisconnected.class) != null;
+    }
+
+    private static <T extends Throwable> T findCause(Throwable error, Class<T> type) {
+        ArrayDeque<Throwable> queue = new ArrayDeque<>();
+        queue.add(error);
+        java.util.Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (!queue.isEmpty()) {
+            Throwable current = queue.removeFirst();
+            if (current == null || !seen.add(current)) {
+                continue;
+            }
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            if (current.getCause() != null) {
+                queue.add(current.getCause());
+            }
+            for (Throwable suppressed : current.getSuppressed()) {
+                if (suppressed != null) {
+                    queue.add(suppressed);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Path sessionDir(long conversationId) {
+        // userId「default」和数字会话 id 都落在安全文件名里，目录就是这两段。
+        return stateStore.getRootDirectory().resolve(USER_ID).resolve(Long.toString(conversationId));
+    }
+
+    private SessionSnapshot captureSession(long conversationId) {
+        Path dir = sessionDir(conversationId);
+        try {
+            if (!Files.exists(dir)) {
+                return SessionSnapshot.absent(dir);
+            }
+            Path copy = Files.createTempDirectory("ir-session-");
+            copyTree(dir, copy);
+            return SessionSnapshot.present(dir, copy);
+        } catch (IOException error) {
+            return SessionSnapshot.unrestorable();
+        }
+    }
+
+    private void restoreSession(long conversationId, SessionSnapshot snapshot) {
+        if (snapshot == null || !snapshot.restorable()) {
+            return;
+        }
+        try {
+            deleteTree(snapshot.dir);
+            if (snapshot.copy != null) {
+                copyTree(snapshot.copy, snapshot.dir);
+            }
+        } catch (IOException ignored) {
+            // 还原失败最多让下一轮多看到半句被取消的问题，不能挡住用户消息的撤回
+        }
+        try {
+            agent.clearStateCache(USER_ID, Long.toString(conversationId));
+        } catch (RuntimeException ignored) {
+            // 缓存清不掉时，下一轮可能还拿着取消前的内存状态
+        }
+    }
+
+    private static void copyTree(Path from, Path to) throws IOException {
+        try (var walk = Files.walk(from)) {
+            for (Path source : walk.toList()) {
+                Path target = to.resolve(from.relativize(source).toString());
+                if (Files.isDirectory(source)) {
+                    Files.createDirectories(target);
+                } else {
+                    if (target.getParent() != null) {
+                        Files.createDirectories(target.getParent());
+                    }
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+    }
+
+    private static void deleteTree(Path root) throws IOException {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (var walk = Files.walk(root)) {
+            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+        }
     }
 
     /**
@@ -375,6 +540,12 @@ public final class AgentEngine implements AssistantEngine {
                             null,
                             usage == null ? "estimate" : "api",
                             call.forced());
+                    // 正在进行的这一轮允许把每日额度打穿，下一轮 onReasoning 才拒绝。
+                    if (usage != null) {
+                        governor.recordModelTokens(
+                                Math.max(0, usage.getInputTokens())
+                                        + Math.max(0, usage.getOutputTokens()));
+                    }
                 }
             }
             case THINKING_BLOCK_DELTA -> {
@@ -512,6 +683,7 @@ public final class AgentEngine implements AssistantEngine {
                         .disableDynamicSkills()
                         .disableToolsConfig()
                         .enableAgentTracingLog(false)
+                        .middleware(new BudgetMiddleware())
                         .middleware(new CompanyPromptMiddleware(properties.maxTurns()))
                         // 没有注册 OTel SDK 时 tracer 是 noop，这里常驻不需要开关。
                         .middleware(new OtelTracingMiddleware());
@@ -663,6 +835,10 @@ public final class AgentEngine implements AssistantEngine {
             String callId = param.getToolUseBlock().getId();
             state.recordedToolCalls.add(toolKey(callId, getName()));
             state.record(callId, getName(), arguments, result, durationMs);
+            // 搜索额度用尽：这一轮工具已经没打上游，下一轮模型调用由 BudgetMiddleware 停掉。
+            if (UsageGovernor.WEB_SEARCH_BUDGET.equals(result.error())) {
+                state.searchStopped.set(true);
+            }
             return ToolResultBlock.of(
                             callId,
                             getName(),
@@ -690,16 +866,24 @@ public final class AgentEngine implements AssistantEngine {
         private final List<Map<String, Object>> raw = new CopyOnWriteArrayList<>();
         private final StringBuilder thinking = new StringBuilder();
         private final AtomicInteger lastMessageCount = new AtomicInteger();
+        private final BooleanSupplier clientGone;
+        private final AtomicBoolean searchStopped = new AtomicBoolean();
 
         private RunState(
                 long conversationId,
                 String defaultCompany,
                 StreamListener listener,
-                RunRecorder recorder) {
+                RunRecorder recorder,
+                BooleanSupplier clientGone) {
             this.conversationId = conversationId;
             this.defaultCompany = defaultCompany == null ? "" : defaultCompany;
             this.listener = listener;
             this.recorder = recorder;
+            this.clientGone = clientGone == null ? () -> false : clientGone;
+        }
+
+        private boolean cancelled() {
+            return clientGone.getAsBoolean();
         }
 
         private String companyOf(Map<String, Object> arguments) {
@@ -873,6 +1057,75 @@ public final class AgentEngine implements AssistantEngine {
                 item.put("type", block.getClass().getSimpleName());
             }
             return item;
+        }
+    }
+
+    /**
+     * 模型调用前的硬闸门。不放行 {@code next} 就不会产生这一轮的费用：额度打穿或客户端已断开时直接失败。
+     */
+    private final class BudgetMiddleware implements MiddlewareBase {
+        @Override
+        public int order() {
+            // 排在公司提示之后、真正的模型调用之前。不调用 next 就不会打到模型。
+            return 0;
+        }
+
+        @Override
+        public Flux<AgentEvent> onReasoning(
+                Agent agent,
+                RuntimeContext context,
+                ReasoningInput input,
+                Function<ReasoningInput, Flux<AgentEvent>> next) {
+            RunState state = context == null ? null : context.get(RunState.class);
+            if (state != null && state.cancelled()) {
+                return Flux.error(new ClientDisconnected());
+            }
+            if (state != null && state.searchStopped.get()) {
+                return Flux.error(new QuotaExceeded(UsageGovernor.WEB_SEARCH_BUDGET));
+            }
+            if (governor.modelBudgetExhausted()) {
+                return Flux.error(new QuotaExceeded(UsageGovernor.MODEL_BUDGET));
+            }
+            return next.apply(input);
+        }
+    }
+
+    private static final class SessionSnapshot {
+        private final Path dir;
+        private final Path copy;
+        private final boolean restorable;
+
+        private SessionSnapshot(Path dir, Path copy, boolean restorable) {
+            this.dir = dir;
+            this.copy = copy;
+            this.restorable = restorable;
+        }
+
+        private static SessionSnapshot absent(Path dir) {
+            return new SessionSnapshot(dir, null, true);
+        }
+
+        private static SessionSnapshot present(Path dir, Path copy) {
+            return new SessionSnapshot(dir, copy, true);
+        }
+
+        private static SessionSnapshot unrestorable() {
+            return new SessionSnapshot(null, null, false);
+        }
+
+        private boolean restorable() {
+            return restorable;
+        }
+
+        private void deleteCopy() {
+            if (copy == null) {
+                return;
+            }
+            try {
+                deleteTree(copy);
+            } catch (IOException ignored) {
+                // 临时副本留在系统临时目录，不影响回答
+            }
         }
     }
 

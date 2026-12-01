@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.domain.ToolSchema;
+import com.investmentresearch.core.quota.QuotaExceeded;
+import com.investmentresearch.core.quota.QuotaLimits;
+import com.investmentresearch.core.quota.UsageGovernor;
 import com.investmentresearch.core.run.FileRunStore;
 import com.investmentresearch.core.run.RunSummary;
+import com.investmentresearch.core.service.ClientDisconnected;
 import com.investmentresearch.core.tool.ResearchTool;
 import com.investmentresearch.core.tool.ToolRegistry;
 import io.agentscope.core.message.Msg;
@@ -17,9 +21,13 @@ import io.agentscope.harness.agent.skill.runtime.SkillLoadTool;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
@@ -486,6 +494,127 @@ class AgentEngineTest {
         assertThat(failure.raw()).isNotEmpty();
         assertThat(failure.trace()).isNotEmpty();
         assertThat(failure.sources()).extracting(Source::id).containsExactly("profile:605499");
+    }
+
+    @Test
+    void model_budget_stops_the_next_round_before_another_call() {
+        UsageGovernor governor =
+                new UsageGovernor(
+                        new QuotaLimits(0, 0, 0, 0, 0, 100, 0), Clock.systemUTC());
+        ScriptedModel model =
+                new ScriptedModel(
+                        withUsage(ScriptedModel.toolCall("get_company_profile", Map.of()), 80, 30),
+                        ScriptedModel.text("不该再问模型"));
+
+        QuotaExceeded failure = null;
+        try {
+            engine(governor, model, new FakeProfileTool())
+                    .ask(1, "605499", "东鹏饮料", "靠什么赚钱", new RecordingListener());
+        } catch (QuotaExceeded quota) {
+            failure = quota;
+        }
+
+        assertThat(failure).isNotNull();
+        assertThat(failure.getMessage()).isEqualTo(UsageGovernor.MODEL_BUDGET);
+        assertThat(model.calls()).hasSize(1);
+        assertThat(governor.modelBudgetExhausted()).isTrue();
+    }
+
+    @Test
+    void client_disconnect_cancels_the_model_and_drops_the_unfinished_question() throws Exception {
+        AgentEngine established =
+                engine(new ScriptedModel(ScriptedModel.text("第一问已经回答。")), new FakeProfileTool());
+        established.ask(3, "605499", "东鹏饮料", "第一问", new RecordingListener());
+
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicBoolean disposed = new AtomicBoolean();
+        Model blocking =
+                new Model() {
+                    @Override
+                    public reactor.core.publisher.Flux<io.agentscope.core.model.ChatResponse> stream(
+                            java.util.List<Msg> messages,
+                            java.util.List<io.agentscope.core.model.ToolSchema> tools,
+                            io.agentscope.core.model.GenerateOptions options) {
+                        return reactor.core.publisher.Flux.create(
+                                sink -> {
+                                    started.countDown();
+                                    sink.onDispose(() -> disposed.set(true));
+                                });
+                    }
+
+                    @Override
+                    public String getModelName() {
+                        return "blocking";
+                    }
+                };
+        AtomicBoolean gone = new AtomicBoolean();
+        Thread worker =
+                new Thread(
+                        () -> {
+                            try {
+                                engine(blocking, new FakeProfileTool())
+                                        .ask(
+                                                3,
+                                                "605499",
+                                                "东鹏饮料",
+                                                "第二问会取消",
+                                                new RecordingListener(),
+                                                gone::get);
+                                throw new AssertionError("断线后不应正常返回");
+                            } catch (ClientDisconnected expected) {
+                                // 引擎停掉了
+                            }
+                        },
+                        "engine-disconnect");
+        worker.start();
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+        gone.set(true);
+        worker.interrupt();
+        worker.join(5_000);
+
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(disposed).isTrue();
+        String session = sessionText();
+        assertThat(session).doesNotContain("第二问会取消");
+    }
+
+    private String sessionText() throws IOException {
+        Path sessions = dataDir.resolve("sessions");
+        if (!Files.exists(sessions)) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        try (var walk = Files.walk(sessions)) {
+            for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                text.append(Files.readString(file));
+            }
+        }
+        return text.toString();
+    }
+
+    private static io.agentscope.core.model.ChatResponse withUsage(
+            io.agentscope.core.model.ChatResponse response, int input, int output) {
+        return io.agentscope.core.model.ChatResponse.builder()
+                .id(response.getId())
+                .content(response.getContent())
+                .finishReason(response.getFinishReason())
+                .usage(
+                        io.agentscope.core.model.ChatUsage.builder()
+                                .inputTokens(input)
+                                .outputTokens(output)
+                                .time(0)
+                                .build())
+                .build();
+    }
+
+    private AgentEngine engine(UsageGovernor governor, Model model, ResearchTool... tools) {
+        return new AgentEngine(
+                new ToolRegistry(List.of(tools)),
+                new AgentProperties(
+                        "scripted", skillsDir, dataDir, 10, "/prompts/system.md", false),
+                () -> model,
+                governor);
     }
 
     private AgentEngine engine(Model model, ResearchTool... tools) {
