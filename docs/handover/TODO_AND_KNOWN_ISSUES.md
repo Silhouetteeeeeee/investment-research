@@ -58,7 +58,7 @@
 | 10 | 大盘词用宽泛子串匹配，无关问题可能被路由成大盘会话 | `QuestionRouter.java:21-35` | 中（影响用户体验） |
 | 11 | `ConversationController` 每请求多次 `find`/`messages`，无事务 | `ConversationController.java` | 低 |
 | 12 | 数据层 `catch (RuntimeException)` 约 71 处；多数会 `throw` 或写进 `ToolResult.errors`（已暴露给调用方），真正静默吞掉的约 11 处**已补日志**（退化到缓存/空值处用 WARN，纯解析兜底用 DEBUG）。剩余宽泛 catch 是有意的降级路径，不再逐处改窄 | `data/src/main` | 低（排障已可定位） |
-| 13 | `PledgeAdapter.daysSince` 用 `LocalDate.now()` 而非注入的 `Clock` | `PledgeAdapter.java:516` | 低（测试时钟与 stale 判断可能不一致） |
+| 13 | ~~`PledgeAdapter.daysSince` 用 `LocalDate.now()` 而非注入的 `Clock`~~ **已修**：过期天数跟 `build` 里由注入 `Clock` 得到的 `today` 计算，金标准不再随机器日期漂移 | `PledgeAdapter` | — |
 | 14 | `DividendAdapter` 直接读 `fin_income`，不先确保财报新鲜 | `DividendAdapter.java:257` 的 `shortcut:` | 低（分红率可能用旧利润） |
 | 15 | 公司代码/交易所前缀归一化有 4+ 份重复实现 | `StockDirectoryAdapter`、`F10Support`、`FinanceSupport`、`EastmoneySupport` | 低 |
 | 16 | 若干阈值/上限是分散的魔法数字（并发 2/4/6/8/10、TTL、分页 100/80/60） | 各适配器 | 低（可调性差） |
@@ -115,6 +115,6 @@
 
 ## 6. 交接后第一件该做的事
 
-1. 先跑 `./mvnw verify` + `./mvnw spotless:check`，确认与本文记录一致（core 229 / data 152 / app 107；跑前 `unset DEEPSEEK_API_KEY`、`export APP_SKILLS_DIR=../skills`，否则 app 测试会尝试装配真实交易引擎或找不到 skills 目录）。若数字变了，先看 `git log` 有没有新提交。
+1. 先跑 `./mvnw verify` + `./mvnw spotless:check`，确认与本文记录一致（core 229 / data 153 / app 107；跑前 `unset DEEPSEEK_API_KEY`、`export APP_SKILLS_DIR=../skills`，否则 app 测试会尝试装配真实交易引擎或找不到 skills 目录）。若数字变了，先看 `git log` 有没有新提交。
 2. 用真实 `DEEPSEEK_API_KEY` + 真实网络跑一次完整问答（离线环境无法代跑），重点看：引用 id 是否出现、运行详情是否有模型/工具阶段、刷新后能否回放。
 3. 再决定是否动 §2 的技术债；**不要**在没有实跑基线前重构 `AgentEngine` 或适配器。

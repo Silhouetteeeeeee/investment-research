@@ -105,7 +105,7 @@ public class PledgeAdapter implements PledgePort {
         List<Map<String, Object>> series = monthly(window);
         List<Map<String, Object>> annual = annual(window);
         Map<String, Object> counts = counts(window, latest, today);
-        List<String> notes = notes(all, window, latest, counts, years);
+        List<String> notes = notes(all, window, latest, counts, years, today);
         String asOf = latest == null ? null : String.valueOf(latest.get("trade_date"));
 
         String name = stockMapper.selectNameByCode(code);
@@ -391,7 +391,8 @@ public class PledgeAdapter implements PledgePort {
             List<Map<String, Object>> window,
             Map<String, Object> latest,
             Map<String, Object> counts,
-            int years) {
+            int years,
+            LocalDate today) {
         List<String> notes = new ArrayList<>();
         if (all.isEmpty() || latest == null) {
             notes.add("没有取到股权质押记录，可能公司没有质押或数据源未收录");
@@ -405,7 +406,8 @@ public class PledgeAdapter implements PledgePort {
         notes.add("质押比例=质押股份÷总股本，按周披露");
         notes.add("质押比例高说明股东资金压力或控制权风险，不等于已经违约");
         notes.add("质押市值按披露参考价估算，会随股价变化");
-        Long age = daysSince(String.valueOf(latest.get("trade_date")));
+        // 过期天数必须跟窗口截止日用同一只时钟。LocalDate.now() 会让「距今天 N 天」随机器日期变，金标准对不上。
+        Long age = daysSince(String.valueOf(latest.get("trade_date")), today);
         if (age != null && age > 30) {
             notes.add("最新一期距今天" + age + "天，可能未更新");
         }
@@ -515,9 +517,9 @@ public class PledgeAdapter implements PledgePort {
         return count;
     }
 
-    private static Long daysSince(String value) {
+    private static Long daysSince(String value, LocalDate today) {
         try {
-            return ChronoUnit.DAYS.between(LocalDate.parse(value), LocalDate.now());
+            return ChronoUnit.DAYS.between(LocalDate.parse(value), today);
         } catch (RuntimeException error) {
             LOG.debug("质押日期无法解析：{}", value);
             return null;
