@@ -1,21 +1,39 @@
 // 启动动画：短片 + 进度条 + 溶解进主界面。
 // 覆盖层是 index.html 里的静态节点，本脚本只负责播放与退场，不依赖 Vue。
-// 每次打开或刷新页面都会播放；短片放到最后 2 秒、应用也已就绪时开始溶解。
+// 同一浏览器只自动播放一次；播放中可按 Esc、空格、回车或点「跳过」。
 (function () {
   "use strict";
 
   var root = document.getElementById("boot");
   if (!root) return;
 
+  var SEEN_KEY = "ir_boot_seen";
+
+  function alreadySeen() {
+    try {
+      return localStorage.getItem(SEEN_KEY) === "1";
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function markSeen() {
+    try {
+      localStorage.setItem(SEEN_KEY, "1");
+    } catch (error) { /* 存不下就下次再播，不能因此卡住 */ }
+  }
+
   var reduced = false;
   try {
     reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch (error) { /* 旧浏览器不支持就当作没有偏好 */ }
 
-  if (reduced) {
+  if (reduced || alreadySeen()) {
     root.remove();
     return;
   }
+  // 一开始就记下来：刷新或中途跳过都不会再自动播。
+  markSeen();
 
   var video = document.getElementById("boot-video");
   var fill = document.getElementById("boot-fill");
@@ -124,6 +142,14 @@
   window.addEventListener("app-ready", onReady, { once: true });
   window.addEventListener("keydown", onKey);
 
+  var skip = document.getElementById("boot-dismiss");
+  if (skip) {
+    skip.addEventListener("click", function (event) {
+      event.preventDefault();
+      enter();
+    });
+  }
+
   // 兜底：片子再长、网络再慢，也不能超过这个时间还挡着应用。
   setTimeout(function () {
     if (leaving) return;
@@ -159,7 +185,7 @@
       sound.title = on ? "点一下关闭声音" : "点一下打开声音";
       sound.setAttribute("aria-label", on ? "关闭影片声音" : "打开影片声音");
     }
-    if (hint) hint.textContent = on ? "点右下角关闭声音" : "点右下角打开声音";
+    if (hint) hint.textContent = on ? "点右下角关闭声音 · Esc 跳过" : "点右下角打开声音 · Esc 跳过";
   }
 
   if (sound && video) {

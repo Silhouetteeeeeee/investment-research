@@ -4,7 +4,9 @@
 
 ## 1. HTTP 接口
 
-鉴权：除公开路径外，所有请求必须带 `Authorization: Bearer <APP_API_TOKEN>`，否则 401 `{"error":"unauthorized"}`（UTF-8）。公开路径见 `app/.../security/SecurityConfig.java:20-33`。
+鉴权：除公开路径外，所有请求必须带 `Authorization: Bearer <APP_API_TOKEN>`，否则 401 `{"error":"unauthorized"}`（UTF-8）。公开路径见 `app/.../security/SecurityConfig.java`。页面把这句机器码显示成「需要正确的访问口令才能继续」。
+
+响应头：`Content-Language: zh-CN`；`Content-Security-Policy` 限制为同源脚本、样式和接口。Vue 运行时编译模板需要 `script-src 'unsafe-eval'`，没有内联脚本。
 
 审计：除 `/api/metrics`（监控页 3 秒轮询，避免刷屏）外，每个 `/api/**` 请求由 `AuditLogFilter` 写一行 JSON 到 `var/logs/audit.log`（方法、路径、状态、耗时、来源 IP、鉴权结果、是否异步），不记录请求体、查询串和 `Authorization` 头。
 
@@ -20,7 +22,10 @@
 | POST | `/api/conversations/{id}/delete` | `ConversationController` | 删除会话：消息 → 运行文件 → Agent 会话 |
 | GET | `/api/research/companies?query=` | `ResearchController` | 研究档案公司列表 |
 | GET | `/api/research/companies/{code}?section=&limit=&offset=&status=` | `ResearchController` | 档案详情/分页；`code` 必须 `\d{6}` 否则 404；未知 `section` → 400 `{"error":"unknown section"}`；`limit` 夹到 1..500，默认 200 |
-| GET | `/api/metrics` | `MetricsController` | 系统 CPU/内存 + 各工具调用次数、成功率、平均/P95/P99；进程内存、启动以来，缓存命中不计入 |
+| GET | `/api/ui` | `UiController` | `{ "admin": false }`。`app.ui.admin`（`APP_UI_ADMIN`，默认 false）为 true 时页面才显示「系统监控」 |
+| GET | `/api/metrics` | `MetricsController` | 系统 CPU/内存 + 各工具调用次数。`admin` 为 false 时 404，避免把主机资源暴露给打开页面的人 |
+| GET | `/api/privacy/export` | `PrivacyController` | 下载 `my-data.json`：对话、研究档案、模拟盘与复盘。不含行情缓存。`Cache-Control: no-store` |
+| POST | `/api/privacy/delete` | `PrivacyController` | 删除上述个人数据，模拟账户现金回到初始金额；行情缓存保留。结论变化的只追加触发器会先卸下再装回 |
 | GET | `/api/stocks/{code}/kline?days=120` | `StockChartController` | 个股日线（前复权）；`code` 必须 `\d{6}` 否则 404；`days` 夹到 20..500，非法值按 120；优先腾讯、东财兜底，结果落 `kline_daily`；两家都失败且有旧缓存时返回旧缓存 |
 | GET | `/api/trading/state?date=` | `TradingController` | 当日（或指定日）交易状态：账户、持仓、计划、成交、复盘、阶段、tick、规则；只读，不触发上游报价 |
 | GET | `/api/trading/dates` | `TradingController` | 有阶段记录的交易日列表（最近 30 个） |
@@ -40,7 +45,7 @@
 
 ### `GET /api/metrics`
 
-返回 `system` 与 `tools` 两段：`system` 含 `cpu`、`processCpu`（均 0..1，-1 表示 JDK 暂不可用）、`cores`、`heapUsed`、`heapMax`、`nonHeapUsed`、`memoryUsed`、`memoryTotal`、`uptimeMs`、`threads`（字节/毫秒/个数）；`tools[]` 含 `name`、`count`、`successes`、`successRate`、`lastMs`、`avgMs`、`p95Ms`、`p99Ms`。统计只覆盖真实执行（缓存命中不经过 `ToolRegistry.run`），百分位取每个工具最近 500 次样本，进程重启清零。
+仅 `app.ui.admin=true`（环境变量 `APP_UI_ADMIN`）时返回正文，否则 404。返回 `system` 与 `tools` 两段：`system` 含 `cpu`、`processCpu`（均 0..1，-1 表示 JDK 暂不可用）、`cores`、`heapUsed`、`heapMax`、`nonHeapUsed`、`memoryUsed`、`memoryTotal`、`uptimeMs`、`threads`（字节/毫秒/个数）；`tools[]` 含 `name`、`count`、`successes`、`successRate`、`lastMs`、`avgMs`、`p95Ms`、`p99Ms`。统计只覆盖真实执行（缓存命中不经过 `ToolRegistry.run`），百分位取每个工具最近 500 次样本，进程重启清零。
 
 ### `POST /api/ask`
 
@@ -51,11 +56,11 @@
 ```
 
 - `conversation_id` 可省略/null/0，表示新会话。
-- `question` 为空白 → 400 `{"error":"empty question"}`（普通 JSON，不是 SSE）。
+- `question` 为空白 → 400 `{"error":"请先输入问题"}`（普通 JSON，不是 SSE）。
 - 响应头：`Cache-Control: no-cache`、`X-Accel-Buffering: no`（禁止 Nginx 缓冲）。
 - 超时：`SseEmitter` 10 分钟（`AskController.TIMEOUT_MS`）。超时会中断工作线程（`FutureTask.cancel(true)`，Reactor `blockLast` 随即取消上游订阅），再结束 emitter；已拿到的部分不落库，会话里会留一条 `error` 消息。
 - 线程：实际工作跑在 `askExecutor`（虚拟线程池，`ApiConfig`）。
-- 未配置 `DEEPSEEK_API_KEY` 时，引擎是 `UnavailableEngine`，直接推一条 `{"type":"error","text":"助手不可用：请先设置环境变量 DEEPSEEK_API_KEY"}`，不建会话。
+- 未配置模型密钥时，引擎是 `UnavailableEngine`，直接推一条 `{"type":"error","text":"助手不可用：服务还没准备好，请稍后再试。若一直如此，请联系管理员。"}`，不建会话。页面文案不包含环境变量名。
 
 ### `GET /api/trading/experience`
 

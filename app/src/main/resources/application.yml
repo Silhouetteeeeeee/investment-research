@@ -14,12 +14,18 @@ spring:
   flyway:
     locations: classpath:db/migration/sqlite
   web:
+    # 界面是中文。固定语言，避免 DispatcherServlet 按容器默认语言把 Content-Language 写成 en-US。
+    locale: zh_CN
+    locale-resolver: fixed
     resources:
       static-locations: file:./frontend/
 
 app:
   # 静态访问令牌；未设置时启动失败（ApiTokenProperties 校验）
   api-token: ${APP_API_TOKEN:}
+  ui:
+    # 系统监控会露出主机 CPU 和内存。默认关掉；运维自己的机器设 APP_UI_ADMIN=true 才显示。
+    admin: ${APP_UI_ADMIN:false}
   trading:
     # 非交易日不会运行；这里只是总开关
     enabled: ${APP_TRADING_ENABLED:true}

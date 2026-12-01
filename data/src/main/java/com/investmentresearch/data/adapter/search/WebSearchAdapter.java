@@ -68,7 +68,7 @@ public final class WebSearchAdapter implements SearchPort {
                 failures.add("百度：" + message(error));
             }
         } else {
-            failures.add("百度：未配置 BAIDU_API_KEY");
+            failures.add("百度：搜索通道未开通");
         }
         if (hasText(deepseekKey)) {
             try {
@@ -80,7 +80,7 @@ public final class WebSearchAdapter implements SearchPort {
                 failures.add("DeepSeek：" + message(error));
             }
         } else {
-            failures.add("DeepSeek：未配置 DEEPSEEK_API_KEY");
+            failures.add("DeepSeek：搜索通道未开通");
         }
         return ToolResult.failure(null, "联网搜索失败（" + String.join("；", failures) + "）");
     }

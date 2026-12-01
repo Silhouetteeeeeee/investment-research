@@ -3,10 +3,12 @@ package com.investmentresearch.app.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.investmentresearch.app.Application;
+import com.investmentresearch.app.web.ContentLanguageFilter;
 import com.investmentresearch.core.agent.AssistantEngine;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,7 +83,8 @@ class TokenAuthTest {
     void api_with_valid_token_passes() throws Exception {
         mvc.perform(get("/api/ping").header(HttpHeaders.AUTHORIZATION, "Bearer test-token"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("pong"));
+                .andExpect(content().string("pong"))
+                .andExpect(header().string(HttpHeaders.CONTENT_LANGUAGE, "zh-CN"));
     }
 
     @Test
@@ -89,7 +92,12 @@ class TokenAuthTest {
         mvc.perform(get("/health"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("ok"));
-        mvc.perform(get("/")).andExpect(status().isOk());
+        mvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_LANGUAGE, ContentLanguageFilter.LANGUAGE))
+                .andExpect(
+                        header().string(
+                                "Content-Security-Policy", SecurityConfig.CONTENT_SECURITY_POLICY));
         mvc.perform(get("/index.html")).andExpect(status().isOk());
         mvc.perform(get("/styles.css")).andExpect(status().isOk());
         mvc.perform(get("/app.js")).andExpect(status().isOk());

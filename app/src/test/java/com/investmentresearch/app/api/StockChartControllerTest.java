@@ -25,7 +25,9 @@ class StockChartControllerTest {
 
     @Test
     void non_six_digit_code_is_404() {
-        assertThat(controller.kline("60051", "120").getStatusCode().value()).isEqualTo(404);
+        var response = controller.kline("60051", "120");
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        assertThat(response.getBody()).containsEntry("error", "没有找到这只股票");
     }
 
     @Test

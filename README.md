@@ -136,7 +136,7 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar
 - **token 用量估算**：没有真实模型用量时，运行记录与页面占用都按字符估算
   （`usage_source: "estimate"`），只适合看趋势，不能当作计费依据；上游返回 usage 时才标 `"api"`。
 - **缺 key 时的问题不落历史**：未设置 `DEEPSEEK_API_KEY` 时应用照常启动，`/api/ask` 返回
-  `{"type":"error","text":"助手不可用：请先设置环境变量 DEEPSEEK_API_KEY"}` 且没有
+  `{"type":"error","text":"助手不可用：服务还没准备好，请稍后再试。若一直如此，请联系管理员。"}` 且没有
   `conversation_id`。与 Python 版不同，Java 不预先建会话、不保存这条用户消息，
   所以刷新页面后该问题不在历史里。
 - 上下文压缩只配置了 `triggerTokens`（聊天默认 80_000，交易引擎 120_000），没有移植 Python 的完整压缩策略。

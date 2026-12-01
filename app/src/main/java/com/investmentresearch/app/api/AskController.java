@@ -80,7 +80,7 @@ public class AskController {
         try {
             if (engine instanceof AssistantConfig.UnavailableEngine unavailable) {
                 // 照 assistant/api.py:220-225：启动失败也回 error 事件，而不是让流空转到超时。
-                // reason 只含环境变量名，不含密钥值。
+                // reason 给使用者看，不含环境变量名，也不含密钥值。
                 writer.send(error("助手不可用：" + unavailable.reason()));
                 return;
             }
@@ -125,7 +125,7 @@ public class AskController {
     ResponseEntity<Map<String, String>> emptyQuestion() {
         return ResponseEntity.badRequest()
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("error", "empty question"));
+                .body(Map.of("error", "请先输入问题"));
     }
 
     record AskRequest(

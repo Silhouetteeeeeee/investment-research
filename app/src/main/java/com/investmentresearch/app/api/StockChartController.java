@@ -27,7 +27,7 @@ public class StockChartController {
             @PathVariable("code") String code,
             @RequestParam(value = "days", defaultValue = "120") String days) {
         if (!code.matches("\\d{6}")) {
-            return error(404, "unknown code");
+            return error(404, "没有找到这只股票");
         }
         int limit = Math.min(MAX_DAYS, Math.max(MIN_DAYS, parseInt(days, DEFAULT_DAYS)));
         try {
