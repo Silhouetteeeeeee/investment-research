@@ -53,6 +53,57 @@ function isWebSource(source) {
   return String((source && source.id) || "").startsWith("web:");
 }
 
+// 登记表由 /api/data-sources 填上。新回答的 sources 自带 provider/delay；旧对话靠这里补。
+let sourceCatalog = [];
+
+function setSourceCatalog(rows) {
+  sourceCatalog = Array.isArray(rows) ? rows : [];
+}
+
+function citationMatches(rule, id) {
+  const prefix = String((rule && rule.prefix) || "");
+  if (!prefix || !id.startsWith(prefix)) return false;
+  const rest = id.slice(prefix.length);
+  if (rule.when === "code") return /^\d{6}(\D|$)/.test(rest);
+  if (rule.when === "date") return /^\d{4}-\d{2}-\d{2}/.test(rest);
+  return true;
+}
+
+function attributeSource(source) {
+  const row = source || {};
+  if (row.provider || row.delay) {
+    return { provider: String(row.provider || ""), delay: String(row.delay || "") };
+  }
+  const id = String(row.id || "");
+  let best = null;
+  let bestLen = -1;
+  sourceCatalog.forEach((item) => {
+    (item.citations || []).forEach((rule) => {
+      if (!citationMatches(rule, id)) return;
+      const len = String(rule.prefix || "").length;
+      if (len > bestLen) {
+        bestLen = len;
+        best = { provider: item.name || "", delay: rule.delay || item.delay || "" };
+      }
+    });
+  });
+  return best || { provider: "", delay: "" };
+}
+
+function attributionText(source) {
+  const attr = attributeSource(source);
+  const asof = (source && (source.as_of || source.asof)) || "";
+  const parts = [];
+  if (attr.provider) parts.push(attr.provider);
+  if (asof) parts.push(`截至 ${asof}`);
+  if (attr.delay) parts.push(attr.delay);
+  return parts.join(" · ");
+}
+
+function escapeText(value) {
+  return escapeAttr(value);
+}
+
 function renderBody(text, sources, streaming) {
   const map = new Map();
   (sources || []).forEach((source) => {
@@ -69,20 +120,25 @@ function renderBody(text, sources, streaming) {
       const source = (hit && hit.source) || {};
       const number = hit ? hit.n : "?";
       const label = source.label || source.id || (hit ? "未知来源" : "来源未登记");
+      const attr = attributeSource(source);
       const attrs = [
         `data-id="${escapeAttr(source.id || "")}"`,
         `data-label="${escapeAttr(label)}"`,
         `data-detail="${escapeAttr(source.detail || "")}"`,
         `data-asof="${escapeAttr(source.as_of || "")}"`,
+        `data-provider="${escapeAttr(attr.provider)}"`,
+        `data-delay="${escapeAttr(attr.delay)}"`,
       ];
       if (source.url) attrs.push(`data-url="${escapeAttr(source.url)}"`);
       const cls = isWebSource(source) ? "cite web" : "cite";
-      return `<sup class="${cls}" ${attrs.join(" ")}>[${number}]</sup>`;
+      const caption = attributionText(source);
+      const meta = caption ? `<span class="cite-meta">${escapeText(caption)}</span>` : "";
+      return `<sup class="${cls}" ${attrs.join(" ")}>[${number}]</sup>${meta}`;
     });
   }
   const html = marked.parse(src, { gfm: true, breaks: true });
   return DOMPurify.sanitize(html, {
-    ADD_ATTR: ["data-id", "data-label", "data-detail", "data-asof", "data-url"],
+    ADD_ATTR: ["data-id", "data-label", "data-detail", "data-asof", "data-url", "data-provider", "data-delay"],
   });
 }
 
@@ -633,15 +689,20 @@ const ChatPane = {
       this.scroll(false);
     },
     sourceRows(message) {
-      return (message.sources || []).slice(0, MAX_SOURCE_ROWS).map((source, index) => ({
-        n: index + 1,
-        index,
-        label: source.label || source.id || "未知来源",
-        detail: source.detail || "",
-        asof: source.as_of || "",
-        url: source.url || "",
-        web: isWebSource(source),
-      }));
+      return (message.sources || []).slice(0, MAX_SOURCE_ROWS).map((source, index) => {
+        const attr = attributeSource(source);
+        return {
+          n: index + 1,
+          index,
+          label: source.label || source.id || "未知来源",
+          detail: source.detail || "",
+          asof: source.as_of || "",
+          provider: attr.provider,
+          delay: attr.delay,
+          url: source.url || "",
+          web: isWebSource(source),
+        };
+      });
     },
     // 来源详情放在页面最右侧的全局侧栏里，这里只负责把点击转给页面
     requestSource(message, index) {
@@ -814,6 +875,8 @@ const ChatPane = {
         label: cite.dataset.label || "来源",
         detail: cite.dataset.detail || "",
         asof: cite.dataset.asof || "",
+        provider: cite.dataset.provider || "",
+        delay: cite.dataset.delay || "",
         url: cite.dataset.url || "",
         web: String(cite.dataset.id || "").startsWith("web:"),
         left: this.tipAnchor.left,
@@ -983,12 +1046,25 @@ const KlineChart = {
     bars: { type: Array, default: () => [] },
     loading: { type: Boolean, default: false },
     error: { type: String, default: "" },
+    attribution: { type: Object, default: () => ({}) },
   },
   data() {
     // end = 窗口右端（不含）；null 表示跟着最新一根走
     return { hover: null, zoom: 120, end: null, dragging: false };
   },
   computed: {
+    attributionLine() {
+      const attr = this.attribution || {};
+      const dates = this.fullBars.map((bar) => bar.date).filter(Boolean).sort();
+      const asOf = dates.length ? dates[dates.length - 1] : (attr.as_of || "");
+      const parts = [];
+      if (attr.provider) {
+        parts.push(attr.fallback ? `${attr.provider}（失败时用${attr.fallback}）` : attr.provider);
+      }
+      if (asOf) parts.push(`截至 ${asOf}`);
+      if (attr.delay) parts.push(attr.delay);
+      return parts.join(" · ") || "来源未标注";
+    },
     fullBars() {
       return (this.bars || []).filter(
         (bar) => bar && [bar.open, bar.close, bar.high, bar.low].every((v) => Number.isFinite(v))
@@ -1211,6 +1287,7 @@ const KlineChart = {
           </div>
         </div>
         <div class="kline-foot">
+          {{ attributionLine }}<br />
           {{ rangeText }} · 共 {{ fullBars.length }} 根<br />
           拖动平移 · 滚轮缩放 · 双击回到最新
         </div>
@@ -1240,7 +1317,8 @@ createApp({
       sourceView: null,
       sourceWidth: 380,
       // 日 K 面板跟随左侧对话的公司；来源详情打开时让位给它
-      kline: { code: "", name: "", bars: [], loading: false, error: "" },
+      kline: { code: "", name: "", bars: [], loading: false, error: "", attribution: {} },
+      dataSources: [],
       klineWidth: 340,
       klineResizing: false,
       sourceResizing: false,
@@ -1803,6 +1881,8 @@ createApp({
           detail: cite.getAttribute("data-detail") || "",
           as_of: cite.getAttribute("data-asof") || "",
           url: cite.getAttribute("data-url") || "",
+          provider: cite.getAttribute("data-provider") || "",
+          delay: cite.getAttribute("data-delay") || "",
         };
     },
     showTradingSource(source) {
@@ -1937,6 +2017,8 @@ createApp({
         label: source.label || id || "未知来源",
         detail: source.detail || "",
         asof: source.as_of || "",
+        provider: attributeSource(source).provider,
+        delay: attributeSource(source).delay,
         fetched: source.fetched_at || "",
         url: source.url || "",
         web: isWebSource(source),
@@ -2147,14 +2229,14 @@ createApp({
     showKline(state) {
       const code = /^\d{6}$/.test(state.code || "") ? state.code : "";
       if (!code) {
-        if (this.kline.code) this.kline = { code: "", name: "", bars: [], loading: false, error: "" };
+        if (this.kline.code) this.kline = { code: "", name: "", bars: [], loading: false, error: "", attribution: {} };
         return;
       }
       if (code === this.kline.code) {
         if (state.name) this.kline.name = state.name;
         return;
       }
-      this.kline = { code, name: state.name || "", bars: [], loading: true, error: "" };
+      this.kline = { code, name: state.name || "", bars: [], loading: true, error: "", attribution: {} };
       const seq = ++this.klineSeq;
       apiFetch(`/api/stocks/${code}/kline?days=500`)
         .then(async (response) => {
@@ -2167,6 +2249,7 @@ createApp({
         .then((data) => {
           if (seq !== this.klineSeq) return;
           this.kline.bars = data.bars || [];
+          this.kline.attribution = data.attribution || {};
           this.kline.loading = false;
         })
         .catch((error) => {
@@ -2174,6 +2257,28 @@ createApp({
           this.kline.loading = false;
           this.kline.error = error.message || "日线加载失败";
         });
+    },
+    async loadSourceCatalog() {
+      try {
+        const response = await apiFetch("/api/data-sources");
+        if (!response.ok) return;
+        const data = await response.json();
+        const rows = data.sources || [];
+        setSourceCatalog(rows);
+        this.dataSources = rows;
+      } catch (error) {
+        this.dataSources = [];
+      }
+    },
+    attributionText(source) {
+      return attributionText(source);
+    },
+    tradingQuoteNote() {
+      const spec = (this.dataSources || []).find((item) => item.id === "sina-quote");
+      const name = spec ? spec.name : "新浪财经";
+      const delay = spec ? spec.delay : "盘中延迟数秒至数十秒，不缓存";
+      const asOf = (this.trading && this.trading.tick && this.trading.tick.checked_at) || "";
+      return `报价来源 ${name}${asOf ? ` · 截至 ${asOf}` : ""} · ${delay}`;
     },
     onLeftState(state) {
       this.leftCid = state.id;
@@ -2214,6 +2319,7 @@ createApp({
   },
   async mounted() {
     this.splitRatio = Number(localStorage.getItem(RATIO_KEY)) || 52;
+    await this.loadSourceCatalog();
     await this.refresh();
     const left = Number(localStorage.getItem(STORAGE_KEY));
     if (left) this.$refs.leftPane.open(left);

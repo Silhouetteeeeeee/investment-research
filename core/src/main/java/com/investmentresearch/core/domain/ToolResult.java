@@ -1,5 +1,7 @@
 package com.investmentresearch.core.domain;
 
+import com.investmentresearch.core.datasource.Attribution;
+import com.investmentresearch.core.datasource.DataSourceCatalog;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
@@ -41,6 +43,18 @@ public record ToolResult(
      * ensure_ascii=False)}: default separators, insertion order, non-ASCII left raw.
      */
     public String toMessageJson() {
+        return toJson(false);
+    }
+
+    /**
+     * 给模型看的工具消息。在稳定的 {@link #toMessageJson()} 之外补上来源名称和典型延迟，
+     * 金标准比对仍走不带这两个字段的版本。
+     */
+    public String toModelJson() {
+        return toJson(true);
+    }
+
+    private String toJson(boolean attribute) {
         StringBuilder out = new StringBuilder("{");
         out.append("\"ok\": ").append(ok);
         out.append(", \"sources\": [");
@@ -49,7 +63,7 @@ public record ToolResult(
             if (i > 0) {
                 out.append(", ");
             }
-            appendSource(out, items.get(i));
+            appendSource(out, items.get(i), attribute);
         }
         out.append(']');
         if (cached) {
@@ -70,13 +84,22 @@ public record ToolResult(
         return out.append('}').toString();
     }
 
-    private static void appendSource(StringBuilder out, Source source) {
+    private static void appendSource(StringBuilder out, Source source, boolean attribute) {
         out.append("{\"id\": ").append(quote(source.id()));
         out.append(", \"label\": ").append(quote(source.label()));
         out.append(", \"detail\": ").append(quote(source.detail()));
         out.append(", \"as_of\": ").append(quote(source.asOf()));
         out.append(", \"fetched_at\": ").append(quote(source.fetchedAt()));
         out.append(", \"url\": ").append(quote(source.url()));
+        if (attribute) {
+            Attribution attribution = DataSourceCatalog.attribution(source.id());
+            if (!attribution.provider().isEmpty()) {
+                out.append(", \"provider\": ").append(quote(attribution.provider()));
+            }
+            if (!attribution.delay().isEmpty()) {
+                out.append(", \"delay\": ").append(quote(attribution.delay()));
+            }
+        }
         out.append('}');
     }
 

@@ -6,6 +6,8 @@ import com.investmentresearch.core.agent.EngineFailure;
 import com.investmentresearch.core.agent.StreamListener;
 import com.investmentresearch.core.agent.ToolEvent;
 import com.investmentresearch.core.domain.Conversation;
+import com.investmentresearch.core.datasource.Attribution;
+import com.investmentresearch.core.datasource.DataSourceCatalog;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.TraceStep;
 import com.investmentresearch.core.port.ConversationRepository;
@@ -230,13 +232,16 @@ public final class AskService {
     }
 
     private static Map<String, Object> sourceMap(Source source) {
+        Attribution attribution = DataSourceCatalog.attribution(source.id());
         return event(
                 "id", source.id(),
                 "label", source.label(),
                 "detail", source.detail(),
                 "as_of", source.asOf(),
                 "fetched_at", source.fetchedAt(),
-                "url", source.url() == null ? "" : source.url());
+                "url", source.url() == null ? "" : source.url(),
+                "provider", attribution.provider(),
+                "delay", attribution.delay());
     }
 
     private static Map<String, Object> traceMap(TraceStep step) {

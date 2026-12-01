@@ -666,7 +666,7 @@ public final class AgentEngine implements AssistantEngine {
             return ToolResultBlock.of(
                             callId,
                             getName(),
-                            TextBlock.builder().text(result.toMessageJson()).build())
+                            TextBlock.builder().text(result.toModelJson()).build())
                     // 默认状态是 RUNNING，必须显式收尾，否则 ReAct 循环会等下去
                     .withState(ToolResultState.SUCCESS);
         }

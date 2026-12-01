@@ -1,6 +1,10 @@
 package com.investmentresearch.app.api;
 
+import com.investmentresearch.core.datasource.DataSourceCatalog;
+import com.investmentresearch.core.domain.KlineBar;
 import com.investmentresearch.core.port.KlinePort;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -31,8 +35,19 @@ public class StockChartController {
         }
         int limit = Math.min(MAX_DAYS, Math.max(MIN_DAYS, parseInt(days, DEFAULT_DAYS)));
         try {
-            return ResponseEntity.ok(
-                    Map.of("code", code, "days", limit, "bars", kline.daily(code, limit)));
+            List<KlineBar> bars = kline.daily(code, limit);
+            String asOf = "";
+            for (KlineBar bar : bars) {
+                if (bar.date() != null && bar.date().compareTo(asOf) > 0) {
+                    asOf = bar.date();
+                }
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("code", code);
+            body.put("days", limit);
+            body.put("bars", bars);
+            body.put("attribution", DataSourceCatalog.klineAttribution(asOf));
+            return ResponseEntity.ok(body);
         } catch (RuntimeException error) {
             String message = error.getMessage() == null ? "未知错误" : error.getMessage();
             return error(502, "K线取数失败：" + message);

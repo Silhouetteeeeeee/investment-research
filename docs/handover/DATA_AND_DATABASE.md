@@ -87,6 +87,8 @@
 
 ## 5. 数据源矩阵
 
+权威登记（名称、端点、缓存、延迟、许可、关闭开关）在 `DataSourceCatalog` 与 `docs/DATA_SOURCES.md`。下表只保留适配器对照。
+
 | 数据 | 上游 | 适配器 |
 | --- | --- | --- |
 | 股票主表 | 东财 `push2test.../clist/get`（可由 `app.stock-list-url` 改） | `StockMasterSync` |

@@ -78,7 +78,9 @@ class AskServiceTest {
                 .containsEntry("label", "利润表")
                 .containsEntry("as_of", "2025-09-30")
                 .containsEntry("fetched_at", "2026-10-30")
-                .containsEntry("url", "");
+                .containsEntry("url", "")
+                .containsEntry("provider", "")
+                .containsEntry("delay", "");
         assertThat(message.get("run"))
                 .isEqualTo(Map.of("id", "run-12345678", "file_bytes", 321L));
 
