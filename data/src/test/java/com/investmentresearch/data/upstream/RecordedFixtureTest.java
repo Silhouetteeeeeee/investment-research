@@ -37,7 +37,7 @@ class RecordedFixtureTest {
     static void setUp() throws Exception {
         server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
         server.start();
-        client = new RestClientUpstreamClient();
+        client = RestClientUpstreamClient.allowingLoopback();
         Path root = Path.of("src/test/resources/wiremock");
         try (Stream<Path> files = Files.walk(root)) {
             mappings = files.filter(path -> path.toString().endsWith(".json")).sorted().toList();

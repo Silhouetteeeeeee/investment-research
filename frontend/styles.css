@@ -493,6 +493,17 @@ a { color: #8fb4ff; }
 .archive-badge.warn { color: #e0b45c; border-color: rgba(224, 180, 92, 0.4); background: rgba(224, 180, 92, 0.1); }
 .archive-badge.err { color: #e08a8a; border-color: rgba(224, 138, 138, 0.4); background: rgba(224, 138, 138, 0.1); }
 .archive-fact-link { margin-left: auto; font-size: 11.5px; color: var(--accent, #5b8cff); }
+.archive-confirm {
+  margin-left: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.archive-confirm:hover { border-color: var(--line-strong); }
 .archive-group-title {
   margin-top: 6px;
   font-size: 12px;

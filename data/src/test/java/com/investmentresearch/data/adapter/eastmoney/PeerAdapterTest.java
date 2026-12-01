@@ -152,14 +152,14 @@ class PeerAdapterTest {
                 new ValuationSupport(
                         historyMapper,
                         valPeerMapper,
-                        new RestClientUpstreamClient(),
+                        RestClientUpstreamClient.allowingLoopback(),
                         server.baseUrl() + EastmoneyTestSupport.DATA_PATH,
                         EastmoneyTestSupport.CLOCK,
                         transactionManager);
         return new PeerAdapter(
                 peerMapper,
                 stockMapper,
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 valuationSupport,
                 server.baseUrl() + EastmoneyTestSupport.DATA_PATH,
                 EastmoneyTestSupport.CLOCK);

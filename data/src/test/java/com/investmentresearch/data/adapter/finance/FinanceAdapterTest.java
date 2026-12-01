@@ -141,7 +141,7 @@ class FinanceAdapterTest {
                         metricsMapper,
                         disclosureMapper,
                         stockMapper,
-                        new RestClientUpstreamClient(),
+                        RestClientUpstreamClient.allowingLoopback(),
                         server.baseUrl() + SINCE_PATH,
                         clock,
                         new DataSourceTransactionManager(dataSource));

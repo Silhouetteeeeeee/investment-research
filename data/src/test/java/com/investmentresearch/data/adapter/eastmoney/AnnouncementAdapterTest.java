@@ -427,7 +427,7 @@ class AnnouncementAdapterTest {
         return new AnnouncementAdapter(
                 mapper,
                 stockMapper,
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + ANN_PATH,
                 EastmoneyTestSupport.CLOCK,
                 transactionManager);

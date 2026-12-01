@@ -797,8 +797,9 @@ const ChatPane = {
       if (index < 0) return;
       const source = message.sources[index];
       // 网页来源点角标直接开原文；要看完整来源信息仍可点下方来源行
-      if (isWebSource(source) && source.url) {
-        window.open(source.url, "_blank", "noopener,noreferrer");
+      const safeUrl = safeHttpUrl(source.url);
+      if (isWebSource(source) && safeUrl) {
+        window.open(safeUrl, "_blank", "noopener,noreferrer");
         return;
       }
       this.requestSource(message, index);
@@ -1223,7 +1224,7 @@ const KlineChart = {
 // ---------------------------------------------------------------------------
 // 页面：左边常驻一个对话栏，右边按需再开一个。
 // ---------------------------------------------------------------------------
-createApp({
+const app = createApp({
   components: { ChatPane, EvidenceView, KlineChart },
   data() {
     return {
@@ -1860,7 +1861,7 @@ createApp({
         return String(value);
       }
     },
-    async loadArchiveDetail(code) {
+    async loadArchiveDetail(code, keepSection) {
       const requested = code;
       this.archiveCode = code;
       this.archiveDetail = null;
@@ -1874,13 +1875,44 @@ createApp({
           return;
         }
         this.archiveDetail = await response.json();
-        this.archiveSection = "conclusions";
+        if (!keepSection) this.archiveSection = "conclusions";
       } catch (error) {
         if (this.archiveCode === requested) {
           this.archiveError = "档案读取失败，请稍后重试";
         }
       } finally {
         if (this.archiveCode === requested) this.archiveLoading = false;
+      }
+    },
+    async confirmFact(fact) {
+      const code = this.archiveCode;
+      if (!code || !fact || !fact.fact_id) return;
+      const entered = window.prompt(
+        "独立核验请填写结构化来源编号（如 finance:600519:2026-09-30）。只是人工确认则留空。"
+      );
+      if (entered === null) return;
+      this.archiveError = "";
+      try {
+        const response = await apiFetch(
+          `/api/research/companies/${encodeURIComponent(code)}/facts/${encodeURIComponent(fact.fact_id)}/confirm`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ basis: entered.trim() }),
+          }
+        );
+        if (!response.ok) {
+          let message = "确认失败";
+          try {
+            const body = await response.json();
+            if (body && body.error) message = String(body.error);
+          } catch (error) { /* 非 JSON 时用默认文案 */ }
+          this.archiveError = message;
+          return;
+        }
+        await this.loadArchiveDetail(code, true);
+      } catch (error) {
+        this.archiveError = "确认失败，请稍后重试";
       }
     },
     badgeClass(status) {
@@ -2222,4 +2254,6 @@ createApp({
     // 启动动画等这个信号；页面没有动画时它只是一个空事件
     window.dispatchEvent(new Event("app-ready"));
   },
-}).mount("#app");
+});
+app.config.globalProperties.httpUrl = safeHttpUrl;
+app.mount("#app");

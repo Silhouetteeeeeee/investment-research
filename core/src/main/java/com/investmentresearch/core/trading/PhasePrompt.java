@@ -104,7 +104,8 @@ public final class PhasePrompt {
                     1. 先调用 get_trading_state，确认现金、持仓和可用股份。
                     2. 看 get_market_overview 判断今天适不适合新开仓。
                     3. 用 screen_candidates 和 list_research_memory 找「好公司 + 好价格」，
-                       候选必须再读档案/估值/财务，不允许只看量价分。
+                       候选必须再读已核验档案、估值和财务，不允许只看量价分。
+                       待核验事实和没有已核验事实依据的结论不能当买入理由。
                     4. 最多选 5 只，每只给出限价、股数、reason、止损价、止盈价。
                     5. 每个现有持仓都要有 SELL 项（可以是「继续持有、不设止损」的显式项）。
                     6. 恰好调用一次 save_trade_plan，失败就按错误提示改正后重试一次。

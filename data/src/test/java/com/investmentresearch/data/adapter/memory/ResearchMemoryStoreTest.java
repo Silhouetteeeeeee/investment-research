@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.investmentresearch.core.research.MemoryException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -130,6 +131,81 @@ class ResearchMemoryStoreTest {
         assertThat(store.detail("600519", "", null)).isNull();
     }
 
+    @Test
+    void external_fact_stays_unreviewed_until_the_user_confirms() throws Exception {
+        String payload = Files.readString(injectionFixture(), StandardCharsets.UTF_8);
+        Map<String, Object> fact =
+                Map.of(
+                        "fact_type", "公告",
+                        "content", payload,
+                        "report_period", "2026-09-30",
+                        "source_id", "announcement:600519:2026-09-30:AN1",
+                        "verification_status", "已核验");
+
+        Map<String, Object> appended = store.append("600519", "facts", fact, "贵州茅台");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> record = (Map<String, Object>) appended.get("record");
+        assertThat(record).containsEntry("verification_status", "待核验");
+        assertThatThrownBy(
+                        () ->
+                                store.update(
+                                        "600519",
+                                        "facts",
+                                        "F001",
+                                        Map.of("verification_status", "已核验")))
+                .isInstanceOf(MemoryException.class)
+                .hasMessageContaining("待核验");
+
+        Map<String, Object> confirmed = store.confirmFact("600519", "F001", "");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> confirmedRecord = (Map<String, Object>) confirmed.get("record");
+        assertThat(confirmedRecord).containsEntry("verification_status", "已核验");
+    }
+
+    @Test
+    void independent_verification_requires_a_structured_source_id() {
+        store.append(
+                "600519",
+                "facts",
+                Map.of(
+                        "fact_type", "新闻",
+                        "content", "公司披露拟回购",
+                        "report_period", "2026-09-30",
+                        "source_id", "news:cls:20261030120000"),
+                "贵州茅台");
+
+        assertThatThrownBy(() -> store.confirmFact("600519", "F001", "web:1"))
+                .isInstanceOf(MemoryException.class)
+                .hasMessageContaining("结构化");
+
+        Map<String, Object> confirmed =
+                store.confirmFact("600519", "F001", "finance:600519:2026-09-30");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> record = (Map<String, Object>) confirmed.get("record");
+        assertThat(record).containsEntry("verification_status", "已核验");
+        assertThat(String.valueOf(record.get("source_locator")))
+                .contains("独立核验:finance:600519:2026-09-30");
+    }
+
+    @Test
+    void structured_fact_can_still_be_stored_as_verified() {
+        Map<String, Object> appended =
+                store.append(
+                        "600519",
+                        "facts",
+                        Map.of(
+                                "fact_type", "经营数据",
+                                "content", "2026 年前三季度营收 12.3 亿元",
+                                "report_period", "2026-09-30",
+                                "source_id", "finance:600519:2026-09-30",
+                                "verification_status", "已核验"),
+                        "贵州茅台");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> record = (Map<String, Object>) appended.get("record");
+        assertThat(record).containsEntry("verification_status", "已核验");
+    }
+
     private long count(String table) {
         Long value = jdbc.queryForObject("select count(*) from " + table, Long.class);
         return value == null ? 0 : value;
@@ -137,6 +213,10 @@ class ResearchMemoryStoreTest {
 
     static Path legacyFixture() {
         return repoRoot().resolve("core/src/test/resources/fixtures/research-memory.db");
+    }
+
+    private static Path injectionFixture() {
+        return repoRoot().resolve("core/src/test/resources/fixtures/prompt-injection.txt");
     }
 
     private static Path repoRoot() {

@@ -74,7 +74,8 @@ import org.springframework.test.context.DynamicPropertySource;
             "app.api-token=test-token",
             "DEEPSEEK_API_KEY=",
             "spring.web.resources.static-locations=classpath:/test-web/",
-            "management.server.port=0"
+            "management.server.port=0",
+            "app.upstream.allow-loopback=true"
         })
 @Import(AskFlowTest.ScriptedEngineConfig.class)
 class AskFlowTest {

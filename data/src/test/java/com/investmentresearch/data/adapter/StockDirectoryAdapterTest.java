@@ -113,7 +113,7 @@ class StockDirectoryAdapterTest {
         session = factory.openSession(false);
         mapper = session.getMapper(StockMapper.class);
 
-        UpstreamClient client = new RestClientUpstreamClient();
+        UpstreamClient client = RestClientUpstreamClient.allowingLoopback();
         sync =
                 new StockMasterSync(
                         mapper,
