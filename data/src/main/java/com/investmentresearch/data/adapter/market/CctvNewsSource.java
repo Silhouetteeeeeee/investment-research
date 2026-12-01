@@ -1,8 +1,10 @@
 package com.investmentresearch.data.adapter.market;
 
 import com.investmentresearch.data.upstream.UpstreamClient;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -28,9 +30,14 @@ final class CctvNewsSource {
             if (link == null) {
                 continue;
             }
+            // 目录页是第三方 HTML，链接可能指向任意主机；只抓央视自己的 http(s) 正文
+            String href = link.absUrl("href");
+            if (!cctvArticle(href)) {
+                continue;
+            }
             Document page;
             try {
-                page = Jsoup.parse(client.get(link.absUrl("href"), headers()));
+                page = Jsoup.parse(client.get(href, headers()));
             } catch (RuntimeException error) {
                 continue;
             }
@@ -41,6 +48,30 @@ final class CctvNewsSource {
                             "content", content(first(page, "div.cnt_bd", "div.content_area"))));
         }
         return rows;
+    }
+
+    /** 只接受央视域名上的 http/https，拒绝 javascript:、跳到其他站的链接。 */
+    static boolean cctvArticle(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = URI.create(url.strip());
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null
+                || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+            return false;
+        }
+        String host = uri.getHost();
+        if (host == null) {
+            return false;
+        }
+        host = host.toLowerCase(Locale.ROOT);
+        return host.equals("cctv.com") || host.endsWith(".cctv.com");
     }
 
     private static Map<String, String> headers() {

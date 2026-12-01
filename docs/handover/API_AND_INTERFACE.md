@@ -11,7 +11,7 @@
 | 方法 | 路径 | 控制器 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/health` | `HealthController` | `text/plain` 返回 `ok`，免鉴权 |
-| GET | `/`、`/index.html`、`/app.js`、`/styles.css`、`/boot.js`、`/assets/**` | 静态资源 | 由 `spring.web.resources.static-locations=file:./frontend/` 托管 |
+| GET | `/`、`/index.html`、`/app.js`、`/safe-url.js`、`/styles.css`、`/boot.js`、`/assets/**` | 静态资源 | 由 `spring.web.resources.static-locations=file:./frontend/` 托管 |
 | POST | `/api/ask` | `AskController` | 提问，SSE 流；`Content-Type: text/event-stream` |
 | GET | `/api/conversations?query=` | `ConversationController` | 最近会话，固定上限 `RECENT_LIMIT=50` |
 | GET | `/api/conversations/{id}` | `ConversationController` | 会话详情 + 消息 + 上下文占用 |
@@ -20,6 +20,7 @@
 | POST | `/api/conversations/{id}/delete` | `ConversationController` | 删除会话：消息 → 运行文件 → Agent 会话 |
 | GET | `/api/research/companies?query=` | `ResearchController` | 研究档案公司列表 |
 | GET | `/api/research/companies/{code}?section=&limit=&offset=&status=` | `ResearchController` | 档案详情/分页；`code` 必须 `\d{6}` 否则 404；未知 `section` → 400 `{"error":"unknown section"}`；`limit` 夹到 1..500，默认 200 |
+| POST | `/api/research/companies/{code}/facts/{factId}/confirm` | `ResearchController` | 用户确认待核验事实。正文 `{"basis":""}`：空 basis 表示人工确认；非空必须是结构化 source id（独立核验）。网页/新闻/公告来源 → 400 `{"error":"..."}`；代码或记录不存在 → 404 |
 | GET | `/api/metrics` | `MetricsController` | 系统 CPU/内存 + 各工具调用次数、成功率、平均/P95/P99；进程内存、启动以来，缓存命中不计入 |
 | GET | `/api/stocks/{code}/kline?days=120` | `StockChartController` | 个股日线（前复权）；`code` 必须 `\d{6}` 否则 404；`days` 夹到 20..500，非法值按 120；优先腾讯、东财兜底，结果落 `kline_daily`；两家都失败且有旧缓存时返回旧缓存 |
 | GET | `/api/trading/state?date=` | `TradingController` | 当日（或指定日）交易状态：账户、持仓、计划、成交、复盘、阶段、tick、规则；只读，不触发上游报价 |
@@ -147,7 +148,7 @@ record ToolResult(boolean ok, String company, String asOf, List<Source> sources,
                   Map<String,Object> data, String error, boolean cached)
 ```
 
-工厂方法：`ok(company, asOf, sources, data)`、`failure(company, error)`、`failure(company, error, data)`、`asCached()`。序列化用 `toMessageJson()`：省略空值，`cached=true` 时附 `note="本次会话已取过相同参数的数据，未重新请求"`。
+工厂方法：`ok(company, asOf, sources, data)`、`failure(company, error)`、`failure(company, error, data)`、`asCached()`。序列化用 `toMessageJson()`：省略空值，`cached=true` 时附 `note="本次会话已取过相同参数的数据，未重新请求"`。交给模型时，`web_search`、`get_news_events`、`get_announcements`、`get_market_overview` 的这段 JSON 会再包进 `<<<UNTRUSTED_DATA>>>` … `<<<END_UNTRUSTED_DATA>>>`（`UntrustedData.fence`）；运行记录里的 raw 仍是未包边界的 JSON。
 
 ### 3.2 工具实现
 

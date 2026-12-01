@@ -22,6 +22,7 @@ public class SecurityConfig {
         "/",
         "/index.html",
         "/app.js",
+        "/safe-url.js",
         "/styles.css",
         "/boot.js",
         "/assets/**",

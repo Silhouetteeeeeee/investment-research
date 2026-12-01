@@ -125,7 +125,10 @@ public final class MemoryRules {
         if (!VERIFICATION_STATUSES.contains(status)) {
             throw new MemoryException("verification_status 只允许 已核验/待核验");
         }
-        fact.put("verification_status", status);
+        // 网页、新闻、公告和夹带指令的正文不能由模型自己标成已核验
+        fact.put(
+                "verification_status",
+                RecordTrust.factStatus(status, (String) fact.get("source_id"), (String) fact.get("content")));
         recordSize(fact);
         return fact;
     }

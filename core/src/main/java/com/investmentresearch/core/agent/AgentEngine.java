@@ -11,6 +11,8 @@ import com.investmentresearch.core.domain.ToolSchema;
 import com.investmentresearch.core.domain.TraceStep;
 import com.investmentresearch.core.run.RunRecorder;
 import com.investmentresearch.core.run.RunRecord;
+import com.investmentresearch.core.research.TrustScope;
+import com.investmentresearch.core.research.UntrustedData;
 import com.investmentresearch.core.service.QuestionRouter;
 import com.investmentresearch.core.tool.ToolRegistry;
 import io.agentscope.core.agent.Agent;
@@ -116,6 +118,7 @@ public final class AgentEngine implements AssistantEngine {
     private final Set<String> toolNames;
     private final Map<String, Object> toolSchemas;
     private final String systemPrompt;
+    private final boolean reviewedMemoryOnly;
     private final HarnessAgent agent;
 
     public AgentEngine(
@@ -123,6 +126,8 @@ public final class AgentEngine implements AssistantEngine {
         this.tools = tools;
         this.properties = properties;
         this.systemPrompt = loadPrompt(properties.promptResource());
+        // 交易提示词对应的引擎只读已复核档案；聊天引擎仍能看到待核验记录
+        this.reviewedMemoryOnly = properties.promptResource().endsWith("trading.md");
         this.stateStore = new JsonFileAgentStateStore(properties.dataDir().resolve("sessions"));
         this.toolNames =
                 tools.schemas().stream()
@@ -640,22 +645,28 @@ public final class AgentEngine implements AssistantEngine {
                             : Optional.empty();
 
             ToolResult result;
-            if (hit.isPresent()) {
-                result = hit.get().asCached();
-            } else {
-                result = tools.run(getName(), arguments, state.defaultCompany);
-                if (cacheable && result.ok()) {
-                    cache.put(state.conversationId, getName(), arguments, company, result);
-                    String normalized = result.company() == null ? "" : result.company();
-                    if (!normalized.equals(company)) {
-                        cache.put(
-                                state.conversationId,
-                                getName(),
-                                arguments,
-                                normalized,
-                                result);
+            // 读档案的工具要知道自己是不是交易引擎；标记只活在这次调用的线程上
+            TrustScope.open(reviewedMemoryOnly);
+            try {
+                if (hit.isPresent()) {
+                    result = hit.get().asCached();
+                } else {
+                    result = tools.run(getName(), arguments, state.defaultCompany);
+                    if (cacheable && result.ok()) {
+                        cache.put(state.conversationId, getName(), arguments, company, result);
+                        String normalized = result.company() == null ? "" : result.company();
+                        if (!normalized.equals(company)) {
+                            cache.put(
+                                    state.conversationId,
+                                    getName(),
+                                    arguments,
+                                    normalized,
+                                    result);
+                        }
                     }
                 }
+            } finally {
+                TrustScope.close();
             }
 
             long durationMs =
@@ -666,7 +677,9 @@ public final class AgentEngine implements AssistantEngine {
             return ToolResultBlock.of(
                             callId,
                             getName(),
-                            TextBlock.builder().text(result.toMessageJson()).build())
+                            TextBlock.builder()
+                                    .text(UntrustedData.fence(getName(), result.toMessageJson()))
+                                    .build())
                     // 默认状态是 RUNNING，必须显式收尾，否则 ReAct 循环会等下去
                     .withState(ToolResultState.SUCCESS);
         }

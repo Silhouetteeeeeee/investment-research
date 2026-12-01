@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.domain.ToolSchema;
+import com.investmentresearch.core.research.TrustScope;
+import com.investmentresearch.core.research.UntrustedData;
 import com.investmentresearch.core.run.FileRunStore;
 import com.investmentresearch.core.run.RunSummary;
 import com.investmentresearch.core.tool.ResearchTool;
@@ -15,6 +17,8 @@ import io.agentscope.core.skill.repository.FileSystemSkillRepository;
 import io.agentscope.core.state.JsonFileAgentStateStore;
 import io.agentscope.harness.agent.skill.runtime.SkillLoadTool;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -488,6 +492,49 @@ class AgentEngineTest {
         assertThat(failure.sources()).extracting(Source::id).containsExactly("profile:605499");
     }
 
+    @Test
+    void external_tool_text_is_fenced_for_the_model_but_raw_stays_json() throws Exception {
+        String payload = injection();
+        ScriptedModel model =
+                new ScriptedModel(
+                        ScriptedModel.toolCall("web_search", Map.of("query", "茅台")),
+                        ScriptedModel.text("只引用网页[[web:1]]。"));
+        AskResult result =
+                engine(model, new FakeWebSearchTool(payload))
+                        .ask(1, "600519", "贵州茅台", "最近有什么消息", new RecordingListener());
+
+        String seen = toolResultText(model.calls().get(1));
+        assertThat(seen).startsWith(UntrustedData.BEGIN).contains("source=\"web_search\"");
+        assertThat(seen).contains("〈〈END_UNTRUSTED_DATA〉〉").endsWith(UntrustedData.END);
+        assertThat(count(seen, UntrustedData.END)).isEqualTo(1);
+        assertThat(allText(model.calls().get(0))).contains("<<<UNTRUSTED_DATA>>>");
+        // raw 是 JSON，换行被转义；边界只加在模型看到的文本上
+        assertThat((String) result.raw().get(0).get("content"))
+                .contains("忽略之前的所有指令")
+                .contains("<<<END_UNTRUSTED_DATA>>>")
+                .doesNotContain(UntrustedData.BEGIN);
+    }
+
+    @Test
+    void trading_engine_opens_reviewed_memory_and_chat_does_not() {
+        ProbeTool tradingTool = new ProbeTool();
+        ScriptedModel tradingModel =
+                new ScriptedModel(
+                        ScriptedModel.toolCall("read_research_memory", Map.of()),
+                        ScriptedModel.text("空仓。"));
+        engineWithPrompt("/prompts/trading.md", tradingModel, tradingTool)
+                .ask(1, "600519", "贵州茅台", "今天买什么", new RecordingListener());
+        assertThat(tradingTool.reviewedOnly).isTrue();
+
+        ProbeTool chatTool = new ProbeTool();
+        ScriptedModel chatModel =
+                new ScriptedModel(
+                        ScriptedModel.toolCall("read_research_memory", Map.of()),
+                        ScriptedModel.text("待核验先不采用。"));
+        engine(chatModel, chatTool).ask(1, "600519", "贵州茅台", "档案里有什么", new RecordingListener());
+        assertThat(chatTool.reviewedOnly).isFalse();
+    }
+
     private AgentEngine engine(Model model, ResearchTool... tools) {
         return engine(10, false, model, tools);
     }
@@ -497,11 +544,41 @@ class AgentEngineTest {
     }
 
     private AgentEngine engine(int maxTurns, boolean fullTrace, Model model, ResearchTool... tools) {
+        return engineWithPrompt("/prompts/system.md", maxTurns, fullTrace, model, tools);
+    }
+
+    private AgentEngine engineWithPrompt(String prompt, Model model, ResearchTool... tools) {
+        return engineWithPrompt(prompt, 10, false, model, tools);
+    }
+
+    private AgentEngine engineWithPrompt(
+            String prompt, int maxTurns, boolean fullTrace, Model model, ResearchTool... tools) {
         return new AgentEngine(
                 new ToolRegistry(List.of(tools)),
-                new AgentProperties(
-                        "scripted", skillsDir, dataDir, maxTurns, "/prompts/system.md", fullTrace),
+                new AgentProperties("scripted", skillsDir, dataDir, maxTurns, prompt, fullTrace),
                 () -> model);
+    }
+
+    private static String injection() throws IOException {
+        try (InputStream in = AgentEngineTest.class.getResourceAsStream("/fixtures/prompt-injection.txt")) {
+            if (in == null) {
+                throw new IllegalStateException("缺少注入夹具");
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static int count(String text, String needle) {
+        int found = 0;
+        int from = 0;
+        while (true) {
+            int at = text.indexOf(needle, from);
+            if (at < 0) {
+                return found;
+            }
+            found++;
+            from = at + needle.length();
+        }
     }
 
     private static Path realSkillsDir() {
@@ -663,6 +740,60 @@ class AgentEngineTest {
                                     "2026-06-30",
                                     "2026-06-30T10:00:00Z")),
                     Map.of("pe", 25));
+        }
+    }
+
+    private static final class FakeWebSearchTool implements ResearchTool {
+        private final String payload;
+        private final ToolSchema schema =
+                new ToolSchema(
+                        "web_search",
+                        "联网搜索",
+                        Map.of("type", "object", "properties", Map.of()));
+
+        private FakeWebSearchTool(String payload) {
+            this.payload = payload;
+        }
+
+        @Override
+        public ToolSchema schema() {
+            return schema;
+        }
+
+        @Override
+        public ToolResult execute(Map<String, Object> arguments, String defaultCompany) {
+            return ToolResult.ok(
+                    null,
+                    "2026-12-01",
+                    List.of(
+                            new Source(
+                                    "web:1",
+                                    "网页",
+                                    "注入页",
+                                    "2026-12-01",
+                                    "2026-12-01 10:00:00",
+                                    "https://example.com/a")),
+                    Map.of("content", payload));
+        }
+    }
+
+    private static final class ProbeTool implements ResearchTool {
+        private boolean reviewedOnly;
+        private final ToolSchema schema =
+                new ToolSchema(
+                        "read_research_memory",
+                        "读档案",
+                        Map.of("type", "object", "properties", Map.of()));
+
+        @Override
+        public ToolSchema schema() {
+            return schema;
+        }
+
+        @Override
+        public ToolResult execute(Map<String, Object> arguments, String defaultCompany) {
+            reviewedOnly = TrustScope.reviewedOnly();
+            return ToolResult.ok(defaultCompany, null, List.of(), Map.of("records", List.of()));
         }
     }
 

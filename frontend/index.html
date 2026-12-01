@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>投资助手</title>
 <!-- 改样式或脚本后把 v 加一，避免浏览器继续用旧缓存 -->
-<link rel="stylesheet" href="/styles.css?v=20261107a" />
+<link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
 <div class="boot" id="boot" role="dialog" aria-label="启动动画">
@@ -167,11 +167,17 @@
                     <span class="archive-meta" v-if="fact.report_period">{{ fact.report_period }}</span>
                     <a
                       class="archive-fact-link"
-                      v-if="fact.source_url"
-                      :href="fact.source_url"
+                      v-if="httpUrl(fact.source_url)"
+                      :href="httpUrl(fact.source_url)"
                       target="_blank"
                       rel="noreferrer"
                     >来源 ↗</a>
+                    <button
+                      type="button"
+                      class="archive-confirm"
+                      v-if="fact.verification_status === '待核验'"
+                      @click="confirmFact(fact)"
+                    >确认已核验</button>
                   </div>
                   <p class="archive-text">{{ fact.content }}</p>
                   <table class="metrics" v-if="fact.metrics && fact.metrics.length">
@@ -605,7 +611,7 @@
         <div class="trading-cite-meta">
           数据日期 {{ tradingCite.as_of || "未标注" }} · 来源编号 {{ tradingCite.id || "--" }}
         </div>
-        <a class="sp-link" v-if="tradingCite.url" :href="tradingCite.url" target="_blank" rel="noreferrer">打开原文 ↗</a>
+        <a class="sp-link" v-if="httpUrl(tradingCite.url)" :href="httpUrl(tradingCite.url)" target="_blank" rel="noreferrer">打开原文 ↗</a>
       </div>
     </section>
 
@@ -650,7 +656,7 @@
         <div><dt>抓取时间</dt><dd>{{ sourceView.fetched || "未知" }}</dd></div>
         <div><dt>来源编号</dt><dd class="mono">{{ sourceView.id || "--" }}</dd></div>
       </dl>
-      <a class="sp-link" v-if="sourceView.url" :href="sourceView.url" target="_blank" rel="noreferrer">打开原文 ↗</a>
+      <a class="sp-link" v-if="httpUrl(sourceView.url)" :href="httpUrl(sourceView.url)" target="_blank" rel="noreferrer">打开原文 ↗</a>
 
       <section class="sp-sec">
         <h3>数据依据</h3>
@@ -756,7 +762,7 @@
                     <span class="src-label">{{ row.label }}</span>
                     <span class="src-detail" v-if="row.detail">{{ row.detail }}</span>
                     <span class="src-asof" v-if="row.asof">{{ row.asof }}</span>
-                    <a class="src-link" v-if="row.url" :href="row.url" target="_blank" rel="noreferrer" title="打开原文" @click.stop>↗</a>
+                    <a class="src-link" v-if="httpUrl(row.url)" :href="httpUrl(row.url)" target="_blank" rel="noreferrer" title="打开原文" @click.stop>↗</a>
                   </div>
                   <button class="src-note src-more" v-if="message.sources.length > 6" @click.stop="requestSource(message, 6)">
                     另有 {{ message.sources.length - 6 }} 条来源，查看全部 →
@@ -920,7 +926,7 @@
       </div>
       <div class="tip-detail" v-if="tip.detail">{{ tip.detail }}</div>
       <div class="tip-asof" v-if="tip.asof">数据日期 {{ tip.asof }}</div>
-      <a class="tip-url" v-if="tip.url" :href="tip.url" target="_blank" rel="noreferrer">打开原文 ↗</a>
+      <a class="tip-url" v-if="httpUrl(tip.url)" :href="httpUrl(tip.url)" target="_blank" rel="noreferrer">打开原文 ↗</a>
       <div class="tip-more">点击角标查看完整来源</div>
     </div>
   </section>
@@ -930,6 +936,7 @@
 <script src="/assets/marked.umd.js"></script>
 <script src="/assets/purify.min.js"></script>
 <script src="/boot.js?v=20261029c"></script>
-<script src="/app.js?v=20261107c"></script>
+<script src="/safe-url.js?v=20261201a"></script>
+<script src="/app.js?v=20261201a"></script>
 </body>
 </html>
