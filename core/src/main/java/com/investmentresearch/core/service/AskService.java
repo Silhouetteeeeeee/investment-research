@@ -5,6 +5,7 @@ import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.EngineFailure;
 import com.investmentresearch.core.agent.StreamListener;
 import com.investmentresearch.core.agent.ToolEvent;
+import com.investmentresearch.core.compliance.PublicNotice;
 import com.investmentresearch.core.domain.Conversation;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.TraceStep;
@@ -162,9 +163,17 @@ public final class AskService {
         List<String> issues = pageIssues(answer.issues());
         Map<String, Object> run = writeRun(answer.run());
 
+        // 声明由服务端追加，不看模型有没有自己写。流式页面在 done 之前就能看到同一句。
+        String fullText = PublicNotice.append(answer.text(), PublicNotice.RESEARCH);
+        String suffix =
+                PublicNotice.streamSuffix(draft.text.toString(), fullText, PublicNotice.RESEARCH);
+        if (!suffix.isEmpty()) {
+            out.send(event("type", "text", "delta", suffix));
+        }
+
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("role", "assistant");
-        message.put("text", answer.text() == null ? "" : answer.text());
+        message.put("text", fullText);
         message.put("sources", sources);
         message.put("trace", trace);
         message.put("issues", issues);

@@ -6,6 +6,8 @@ import com.investmentresearch.core.agent.AskResult;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.EngineFailure;
 import com.investmentresearch.core.agent.StreamListener;
+import com.investmentresearch.core.agent.ToolEvent;
+import com.investmentresearch.core.compliance.PublicNotice;
 import com.investmentresearch.core.domain.trade.EquitySnapshot;
 import com.investmentresearch.core.domain.trade.ItemSource;
 import com.investmentresearch.core.domain.trade.ItemStatus;
@@ -82,7 +84,15 @@ public final class TradingService {
         AskResult answer = null;
         try {
             String prompt = PhasePrompt.userMessage(repo, phase, tradeDate, lessons());
-            answer = engine.ask(sessionId(tradeDate), MARKET_CODE, "大盘", prompt, listener);
+            StringBuilder streamed = new StringBuilder();
+            answer =
+                    engine.ask(
+                            sessionId(tradeDate),
+                            MARKET_CODE,
+                            "大盘",
+                            prompt,
+                            forwarding(listener, streamed));
+            answer = finishAnswer(answer, listener, streamed);
 
             PlanDraft staged = context.stagedPlan();
             if (phase == TradingPhase.PRE_MARKET && staged == null) {
@@ -271,6 +281,66 @@ public final class TradingService {
                         run == null ? null : run.runId(),
                         payloadJson,
                         error));
+    }
+
+    /**
+     * 阶段回答展示在交易页上。声明在流结束时补上，并写进落库正文，不依赖模型自己记得写。
+     */
+    private static AskResult finishAnswer(
+            AskResult answer, StreamListener listener, StringBuilder streamed) {
+        String full = PublicNotice.append(answer.text(), PublicNotice.SIMULATED_TRADING);
+        String suffix =
+                PublicNotice.streamSuffix(
+                        streamed.toString(), full, PublicNotice.SIMULATED_TRADING);
+        if (!suffix.isEmpty() && listener != null) {
+            listener.text(suffix);
+        }
+        if (full.equals(answer.text())) {
+            return answer;
+        }
+        return new AskResult(
+                full,
+                answer.sources(),
+                answer.trace(),
+                answer.issues(),
+                answer.run(),
+                answer.raw());
+    }
+
+    /** 记下已经推给页面的正文，方便判断声明是不是还要再补一段。 */
+    private static StreamListener forwarding(StreamListener downstream, StringBuilder streamed) {
+        return new StreamListener() {
+            @Override
+            public void text(String delta) {
+                if (delta != null) {
+                    streamed.append(delta);
+                }
+                if (downstream != null) {
+                    downstream.text(delta);
+                }
+            }
+
+            @Override
+            public void discard() {
+                if (downstream != null) {
+                    downstream.discard();
+                }
+            }
+
+            @Override
+            public void tool(ToolEvent event) {
+                if (downstream != null) {
+                    downstream.tool(event);
+                }
+            }
+
+            @Override
+            public void thinking(String delta) {
+                if (downstream != null) {
+                    downstream.thinking(delta);
+                }
+            }
+        };
     }
 
     private static String payload(AskResult answer) {
