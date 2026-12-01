@@ -228,8 +228,26 @@ a { color: #8fb4ff; }
  * .main / .panes / .pane 都是固定高度 + min-height:0 + overflow:hidden，
  * 每一栏的内容只在它自己的 .scroll 里滚，左边答得再长也撑不高右边。
  */
-.main { position: relative; display: flex; min-width: 0; height: 100vh; overflow: hidden; }
-.panes { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%; }
+.main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+.disclaimer {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 7px 16px;
+  border-bottom: 1px solid rgba(214, 168, 92, 0.35);
+  background: rgba(214, 168, 92, 0.1);
+  color: #e6d3a4;
+  font-size: 12.5px;
+  text-align: center;
+}
+.disclaimer-note { color: #e6d3a4; }
+.panes { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 
 /* 启动动画：短片铺满视口，片头结尾整体溶解进主界面 */
 .boot-skip .boot { display: none; }
@@ -338,7 +356,7 @@ a { color: #8fb4ff; }
   flex-direction: column;
   flex: 1 1 auto;
   min-width: 0;
-  height: 100%;
+  min-height: 0;
   background: var(--bg);
   overflow: hidden;
 }
@@ -750,6 +768,7 @@ a { color: #8fb4ff; }
   transition: background 0.12s ease, color 0.12s ease;
 }
 .cite:hover { background: rgba(91, 140, 255, 0.26); color: #d3e0ff; }
+.cite-meta { margin: 0 4px 0 3px; color: var(--dim-2); font-size: 11px; }
 /* 联网搜索的来源角标加虚线下划线，正文里也能一眼区分库内数据 */
 .cite.web { text-decoration: underline dotted rgba(143, 180, 255, 0.7); text-underline-offset: 2px; }
 
@@ -801,8 +820,10 @@ a { color: #8fb4ff; }
   line-height: 15px;
 }
 .src-label { color: #cfd8e8; flex: 0 0 auto; }
+.src-provider { color: #9dbcff; flex: 0 0 auto; }
 .src-detail { color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .src-asof { margin-left: auto; color: var(--dim-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.src-delay { color: var(--dim-2); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .src-link { color: var(--dim); text-decoration: none; font-size: 11.5px; }
 .src-link:hover { color: var(--accent); }
 .src-note { padding: 4px 0 0; font-size: 11.5px; color: var(--dim-2); }
@@ -1238,6 +1259,7 @@ details.trace[open] summary::before { transform: rotate(90deg); }
 .kline-tip-meta.up { color: #e5655c; }
 .kline-tip-meta.down { color: #3fb27f; }
 .kline-foot { margin-top: auto; padding: 12px 4px 0; color: var(--dim-2); font-size: 10.5px; }
+.data-note { margin: 8px 0 0; color: var(--dim-2); font-size: 12px; line-height: 1.5; }
 
 /* ---------------- 来源详情侧栏（页面最右侧，与左侧对话列表同一套样式） ---------------- */
 .source-side {

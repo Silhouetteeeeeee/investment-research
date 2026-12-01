@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>投资助手</title>
 <!-- 改样式或脚本后把 v 加一，避免浏览器继续用旧缓存 -->
-<link rel="stylesheet" href="/styles.css?v=20261107a" />
+<link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
 <div class="boot" id="boot" role="dialog" aria-label="启动动画">
@@ -64,13 +64,15 @@
     </div>
 
     <div class="side-foot">
-      <p>回答里的 <span class="inline-cite">[n]</span> 对应来源角标，悬停看明细，点击看完整来源。</p>
+      <p class="disclaimer-note">仅供个人参考，数据可能延迟</p>
+      <p>回答里的 <span class="inline-cite">[n]</span> 对应来源角标，旁边写着来源名称、截至时间和延迟。</p>
       <p>拖动最近对话到右侧，或点「分屏」，两边各自滚动、互不影响。</p>
       <p class="proto">Vue 3 · Java 服务</p>
     </div>
   </aside>
 
   <main class="main" @dragover.prevent @drop.prevent="onDrop">
+    <p class="disclaimer" role="note">仅供个人参考，数据可能延迟</p>
     <div class="panes" ref="panes" v-show="!archiveOpen && !metricsOpen && !tradingOpen">
       <chat-pane
         ref="leftPane"
@@ -465,7 +467,7 @@
               <button class="trading-source" v-for="(source, index) in phaseSources" :key="source.id" @click="showTradingSource(source)">
                 <span class="src-num">{{ index + 1 }}</span>
                 <span>{{ source.label }}</span>
-                <span class="trading-source-detail">{{ source.detail }}</span>
+                <span class="trading-source-detail">{{ attributionText(source) || source.detail }}</span>
               </button>
             </div>
           </div>
@@ -567,6 +569,7 @@
         <div class="trading-card">
           <details class="trading-tick" v-if="trading.tick">
             <summary>盘中检查 · {{ trading.tick.checked_at }}<span class="trading-error" v-if="trading.tick.error"> · {{ trading.tick.error }}</span></summary>
+            <p class="data-note">{{ tradingQuoteNote() }}</p>
             <div class="metrics-table-wrap">
               <table class="metrics-table trading-table">
                 <thead><tr><th>代码</th><th>名称</th><th>现价</th><th>昨收</th><th>今开</th><th>最高</th><th>最低</th><th>时间</th></tr></thead>
@@ -603,7 +606,7 @@
         </div>
         <p class="sp-detail" v-if="tradingCite.detail">{{ tradingCite.detail }}</p>
         <div class="trading-cite-meta">
-          数据日期 {{ tradingCite.as_of || "未标注" }} · 来源编号 {{ tradingCite.id || "--" }}
+          {{ attributionText(tradingCite) || "来源未标注" }}
         </div>
         <a class="sp-link" v-if="tradingCite.url" :href="tradingCite.url" target="_blank" rel="noreferrer">打开原文 ↗</a>
       </div>
@@ -623,6 +626,7 @@
       :bars="kline.bars"
       :loading="kline.loading"
       :error="kline.error"
+      :attribution="kline.attribution"
     ></kline-chart>
   </aside>
 
@@ -646,7 +650,9 @@
       <p class="sp-detail" v-if="sourceView.detail">{{ sourceView.detail }}</p>
       <dl class="sp-meta">
         <div v-if="sourceView.web"><dt>来源类型</dt><dd>网络搜索（网页）</dd></div>
+        <div><dt>来源名称</dt><dd>{{ sourceView.provider || "未登记" }}</dd></div>
         <div><dt>数据日期</dt><dd>{{ sourceView.asof || "未标注" }}</dd></div>
+        <div><dt>数据延迟</dt><dd>{{ sourceView.delay || "未登记" }}</dd></div>
         <div><dt>抓取时间</dt><dd>{{ sourceView.fetched || "未知" }}</dd></div>
         <div><dt>来源编号</dt><dd class="mono">{{ sourceView.id || "--" }}</dd></div>
       </dl>
@@ -713,7 +719,7 @@
         <section class="empty" v-if="!messages.length && phase !== 'streaming'">
           <h1>{{ secondary ? '分屏对话' : '投资助手' }}</h1>
           <p class="lede" v-if="secondary">直接在下面提问，会在这里开一段新对话；也可以从左边拖一个最近对话过来。两边各自滚动、各自提问，互不影响。</p>
-          <p class="lede" v-else>提到哪家公司就聊哪家。回答里的 <span class="inline-cite">[1]</span> 是来源角标，悬停可看类型、明细和数据日期，点击会在侧栏展开完整来源；也可以直接问大盘。</p>
+          <p class="lede" v-else>提到哪家公司就聊哪家。回答里的 <span class="inline-cite">[1]</span> 是来源角标，旁边写着来源名称、截至时间和延迟；悬停可看明细，点击会在侧栏展开完整来源。也可以直接问大盘。</p>
           <div class="examples">
             <button v-for="example in examples" :key="example" class="example" @click="useExample(example)">
               <span>{{ example }}</span><span class="arrow">→</span>
@@ -754,8 +760,10 @@
                     <span class="src-num">{{ row.n }}</span>
                     <span class="web-tag" v-if="row.web">网页</span>
                     <span class="src-label">{{ row.label }}</span>
+                    <span class="src-provider" v-if="row.provider">{{ row.provider }}</span>
                     <span class="src-detail" v-if="row.detail">{{ row.detail }}</span>
-                    <span class="src-asof" v-if="row.asof">{{ row.asof }}</span>
+                    <span class="src-asof" v-if="row.asof">截至 {{ row.asof }}</span>
+                    <span class="src-delay" v-if="row.delay">{{ row.delay }}</span>
                     <a class="src-link" v-if="row.url" :href="row.url" target="_blank" rel="noreferrer" title="打开原文" @click.stop>↗</a>
                   </div>
                   <button class="src-note src-more" v-if="message.sources.length > 6" @click.stop="requestSource(message, 6)">
@@ -918,8 +926,10 @@
         <span class="web-tag" v-if="tip.web">网页</span>
         <span class="tip-label">{{ tip.label }}</span>
       </div>
+      <div class="tip-detail" v-if="tip.provider">{{ tip.provider }}</div>
       <div class="tip-detail" v-if="tip.detail">{{ tip.detail }}</div>
-      <div class="tip-asof" v-if="tip.asof">数据日期 {{ tip.asof }}</div>
+      <div class="tip-asof" v-if="tip.asof">截至 {{ tip.asof }}</div>
+      <div class="tip-asof" v-if="tip.delay">{{ tip.delay }}</div>
       <a class="tip-url" v-if="tip.url" :href="tip.url" target="_blank" rel="noreferrer">打开原文 ↗</a>
       <div class="tip-more">点击角标查看完整来源</div>
     </div>
@@ -930,6 +940,6 @@
 <script src="/assets/marked.umd.js"></script>
 <script src="/assets/purify.min.js"></script>
 <script src="/boot.js?v=20261029c"></script>
-<script src="/app.js?v=20261107c"></script>
+<script src="/app.js?v=20261201a"></script>
 </body>
 </html>

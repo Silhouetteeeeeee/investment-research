@@ -26,6 +26,8 @@
 | `APP_MEMORY_IMPORT` | 否 | 空 | Python 版 `research_memory.db` 的**文件路径**；启动时若档案为空则一次性导入 | `app/.../config/MemoryImportRunner.java` |
 | `APP_TRADING_ENABLED` | 否 | `true` | 后台模拟交易总开关；`false` 时盘前/午盘/收盘/盘中轮询与启动补跑全部不运行 | `application.yml` → `app.trading.enabled`；`app/.../config/TradingProperties.java` |
 | `APP_TRADING_POLL_SECONDS` | 否 | `10` | 盘中轮询间隔（秒）；`<=0` 回落 10 | `app.trading.poll-seconds`；`TradingProperties` |
+| `APP_SOURCES_DISABLED` | 否 | 空 | 逗号分隔的数据源 id。命中后 `RestClientUpstreamClient` 直接抛「数据源已关闭」，不再发请求。未知或仅供展示的 id 启动失败 | `app.sources.disabled`；`DataSourcePolicy` |
+| `APP_SOURCES_MIN_INTERVAL_MS` | 否 | `300` | 同一主机两次上游请求的最小间隔。登记表里更大的值（乐咕 1000）会再抬高。`<=` 未设置时用 300；测试里直接 new 客户端的间隔是 0 | `app.sources.min-interval-ms`；`UpstreamConfig` |
 | `APP_TRADING_PHASE_TIMEOUT_MINUTES` | 否 | `15` | 单个阶段最长运行时间（分钟）；超时把阶段写成 `ERROR` | `app.trading.phase-timeout-minutes`；`TradingScheduler` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 否 | 空（= 不启用 tracing） | collector 根地址，代码自动补 `/v1/traces`；也可直接填完整地址 | `app/.../config/TracingConfig.java` |
 | `OTEL_SERVICE_NAME` | 否 | `investment-research` | trace 的 `service.name` 资源属性 | 同上 |
