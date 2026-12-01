@@ -7,6 +7,7 @@ import com.investmentresearch.core.agent.AskResult;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.EngineFailure;
 import com.investmentresearch.core.agent.StreamListener;
+import com.investmentresearch.core.compliance.PublicNotice;
 import com.investmentresearch.core.domain.Conversation;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.StockRef;
@@ -51,7 +52,10 @@ class AskServiceTest {
         assertThat(created.title()).isEqualTo("东鹏饮料 · 东鹏饮料的营收怎么样");
         assertThat(created.primaryCode()).isEqualTo("605499");
         assertThat(created.primaryName()).isEqualTo("东鹏饮料");
-        assertThat(types(sink)).containsExactly("state", "meter", "text", "meter", "done");
+        assertThat(types(sink)).containsExactly("state", "meter", "text", "meter", "text", "done");
+        assertThat(sink.events.get(4))
+                .containsEntry("type", "text")
+                .containsEntry("delta", "\n\n" + PublicNotice.RESEARCH);
         assertThat(sink.events.get(0))
                 .containsEntry("conversation_id", 1L)
                 .containsEntry("code", "605499")
@@ -66,7 +70,9 @@ class AskServiceTest {
         Map<String, Object> message = (Map<String, Object>) done.get("message");
         assertThat(message)
                 .containsEntry("role", "assistant")
-                .containsEntry("text", "东鹏饮料 2025 年营收稳健。");
+                .containsEntry(
+                        "text",
+                        PublicNotice.append("东鹏饮料 2025 年营收稳健。", PublicNotice.RESEARCH));
         assertThat(message).doesNotContainKey("raw");
         // Python 先切 [:2] 再丢空串，所以第二个空 issue 之后的内容不会出现在页面上
         assertThat((List<String>) message.get("issues")).containsExactly("问题一");
@@ -99,7 +105,8 @@ class AskServiceTest {
         service().ask(1L, "贵州茅台怎么样", sink);
 
         assertThat(repository.conversations).hasSize(2);
-        assertThat(types(sink)).containsExactly("state", "meter", "done");
+        assertThat(types(sink)).containsExactly("state", "meter", "text", "done");
+        assertThat(String.valueOf(sink.events.get(2).get("delta"))).endsWith(PublicNotice.RESEARCH);
         assertThat(sink.events.get(0))
                 .containsEntry("conversation_id", 2L)
                 .containsEntry("code", "600519")
@@ -237,6 +244,58 @@ class AskServiceTest {
                 .containsKeys("tokens", "percent", "ratio", "level");
         Map<String, Object> done = sink.events.get(sink.events.size() - 1);
         assertThat(done.get("usage")).isEqualTo(usage);
+    }
+
+    @Test
+    void disclaimer_is_appended_when_the_model_writes_a_different_warning() {
+        String model = "营收稳健。以上不构成投资建议。";
+        engine.result = new AskResult(model, List.of(), List.of(), List.of(), null, List.of());
+        engine.deltas = List.of(model);
+        CapturingSink sink = new CapturingSink();
+
+        service().ask(null, "东鹏饮料的营收怎么样", sink);
+
+        String expected = model + "\n\n" + PublicNotice.RESEARCH;
+        assertThat(sink.events.get(4)).containsEntry("delta", "\n\n" + PublicNotice.RESEARCH);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> message =
+                (Map<String, Object>) sink.events.get(sink.events.size() - 1).get("message");
+        assertThat(message).containsEntry("text", expected);
+        assertThat(repository.stored(1L).get(1).payload()).containsEntry("text", expected);
+    }
+
+    @Test
+    void disclaimer_is_present_when_the_model_returns_nothing() {
+        engine.result = new AskResult("", List.of(), List.of(), List.of(), null, List.of());
+        CapturingSink sink = new CapturingSink();
+
+        service().ask(null, "东鹏饮料的营收怎么样", sink);
+
+        assertThat(types(sink)).containsExactly("state", "meter", "text", "done");
+        assertThat(sink.events.get(2)).containsEntry("delta", PublicNotice.RESEARCH);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> message =
+                (Map<String, Object>) sink.events.get(sink.events.size() - 1).get("message");
+        assertThat(message).containsEntry("text", PublicNotice.RESEARCH);
+        assertThat(repository.stored(1L).get(1).payload())
+                .containsEntry("text", PublicNotice.RESEARCH);
+    }
+
+    @Test
+    void canonical_disclaimer_already_at_the_end_is_not_duplicated() {
+        String model = "营收稳健。\n\n" + PublicNotice.RESEARCH;
+        engine.result = new AskResult(model, List.of(), List.of(), List.of(), null, List.of());
+        engine.deltas = List.of(model);
+        CapturingSink sink = new CapturingSink();
+
+        service().ask(null, "东鹏饮料的营收怎么样", sink);
+
+        assertThat(types(sink)).containsExactly("state", "meter", "text", "meter", "done");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> message =
+                (Map<String, Object>) sink.events.get(sink.events.size() - 1).get("message");
+        assertThat(message).containsEntry("text", model);
+        assertThat(String.valueOf(message.get("text"))).endsWith(PublicNotice.RESEARCH);
     }
 
     @Test

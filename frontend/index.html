@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>投资助手</title>
 <!-- 改样式或脚本后把 v 加一，避免浏览器继续用旧缓存 -->
-<link rel="stylesheet" href="/styles.css?v=20261107a" />
+<link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
 <div class="boot" id="boot" role="dialog" aria-label="启动动画">
@@ -329,6 +329,11 @@
         <span class="metrics-status" v-if="tradingError">{{ tradingError }}</span>
         <span class="metrics-status" v-else-if="tradingLoading">正在读取交易状态…</span>
       </header>
+
+      <div class="trading-disclaimer" role="note">
+        <p>以上内容仅为公开信息的整理与情景说明，不构成证券投资咨询，也不构成任何买卖、仓位或目标价建议。市场有风险，决策请独立判断。</p>
+        <p>模拟盘的历史结果不代表未来收益。模拟成交未计入滑点，费用也不完整。以上内容不构成证券投资咨询或任何实盘操作建议。</p>
+      </div>
 
       <div class="trading-body" v-if="trading">
         <div class="metrics-cards">
@@ -879,6 +884,7 @@
     </div>
 
     <div class="composer-wrap">
+      <p class="disclaimer" role="note">以上内容仅为公开信息的整理与情景说明，不构成证券投资咨询，也不构成任何买卖、仓位或目标价建议。市场有风险，决策请独立判断。</p>
       <div class="composer">
         <div class="input-wrap">
           <textarea
@@ -930,6 +936,6 @@
 <script src="/assets/marked.umd.js"></script>
 <script src="/assets/purify.min.js"></script>
 <script src="/boot.js?v=20261029c"></script>
-<script src="/app.js?v=20261107c"></script>
+<script src="/app.js?v=20261201a"></script>
 </body>
 </html>
