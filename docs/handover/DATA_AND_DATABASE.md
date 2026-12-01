@@ -11,7 +11,7 @@
 | 进程内缓存 | 各适配器 `ConcurrentHashMap` | 行情/板块/筛选/复盘的短 TTL 结果 | 重启即失；见 §5 |
 | 工具结果缓存 | `core.agent.ToolCallCache` | 按会话的 `ToolResult` | 删会话时清，另有 500 会话 / 200 条每会话 / 30 分钟 TTL 上限；17 个时效性工具不入缓存 |
 
-连接：`jdbc:sqlite:file:${APP_DATA_DIR:./var}/app.db?busy_timeout=5000`，Hikari `maximum-pool-size: 4`。单写者模型，写并发靠 `busy_timeout` + 业务层串行（`ResearchMemoryStore.append` 为 `synchronized`）。
+连接：`jdbc:sqlite:file:${APP_DATA_DIR:./var}/app.db?busy_timeout=5000&journal_mode=WAL`，Hikari `maximum-pool-size: 4`。WAL 让读和写可以并行；写冲突仍靠 `busy_timeout`，同一会话的提问在 `AskService` 里串行。
 
 ## 2. Flyway 迁移（`data/src/main/resources/db/migration/sqlite`）
 
@@ -42,7 +42,7 @@
 | `company_profile` | `CompanyProfileAdapter`（TTL 30 天，delete+insert） | 同上适配器 |
 | `biz_segment` | `SegmentAdapter`（按报告期新鲜度） | 同上 |
 | `fin_balance/income/cashflow/metrics` | `FinanceAdapter`（一个事务内替换四张表） | `FinanceAdapter`、`FinancialHistoryAdapter`、`DividendAdapter`、`CalcValuationAdapter` |
-| `fin_disclosure` | **无写入者**（`FinanceAdapter.java:46` 注释：「fin_disclosure 暂时没人写」） | `FinanceAdapter` 的披露触发刷新逻辑（因此目前不生效） |
+| `fin_disclosure` | `DisclosureSync`（东财 `RPT_PUBLIC_BS_APPOIN`，按股票代码 upsert） | `FinanceAdapter`：实际披露日晚于本地报告期时重抓财报。上游失败记 WARN，退回 7 天缓存 |
 | `company_peers` | `PeerAdapter` | `PeerAdapter` |
 | `val_history` / `val_peer` | `ValuationSupport`（复合主键，delete+insert 事务） | `ValuationAdapter`、`PeerAdapter`、`CalcValuationAdapter` |
 | `announcement` | `AnnouncementAdapter`（upsert + 超 400 天删除） | `AnnouncementAdapter` |
@@ -89,7 +89,7 @@
 
 | 数据 | 上游 | 适配器 |
 | --- | --- | --- |
-| 股票主表 | 东财 `push2test.../clist/get`（可由 `app.stock-list-url` 改） | `StockMasterSync` |
+| 股票主表 | 东财 `push2.eastmoney.com/api/qt/clist/get`（可由 `app.stock-list-url` 改） | `StockMasterSync` |
 | 公司概况 / 主营构成 | 东财 F10 `emweb.securities.eastmoney.com/PC_HSF10/*` | `CompanyProfileAdapter`、`SegmentAdapter` |
 | 财报三表 | 新浪 `quotes.sina.cn` `CompanyFinanceService.getFinanceReport2022` | `FinanceAdapter` |
 | 公告 | 东财 `np-anotice-stock` | `AnnouncementAdapter` |

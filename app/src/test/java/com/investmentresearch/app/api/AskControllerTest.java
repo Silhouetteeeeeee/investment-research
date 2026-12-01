@@ -36,10 +36,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +58,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter.DataWithMediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -64,6 +71,7 @@ class AskControllerTest {
     private static final String RUN_ID = "20261030T120000-abcdef12";
 
     @Autowired MockMvc mvc;
+    @Autowired AskController controller;
     @Autowired ObjectMapper json;
     @Autowired AskService service;
     @Autowired FakeEngine engine;
@@ -186,16 +194,81 @@ class AskControllerTest {
 
         JsonNode error = events.get(events.size() - 1);
         assertThat(types(events)).containsExactly("state", "meter", "error");
-        assertThat(error.get("text").asText()).isEqualTo("研究失败：boom");
+        assertThat(error.get("code").asText()).isEqualTo("research_failed");
+        assertThat(error.get("text").asText()).isEqualTo("研究失败");
+        assertThat(error.get("text").asText()).doesNotContain("boom");
         assertThat(error.get("conversation_id").asLong()).isEqualTo(1L);
         assertThat(error.get("run").get("id").asText()).isEqualTo(RUN_ID);
 
         List<StoredMessage> stored = repository.messages(1);
         assertThat(stored).extracting(StoredMessage::role).containsExactly("user", "error");
         assertThat(stored.get(1).payload())
-                .containsEntry("text", "研究失败：boom")
+                .containsEntry("code", "research_failed")
+                .containsEntry("text", "研究失败")
                 .containsEntry("run", Map.of("id", RUN_ID, "file_bytes", 321L));
         assertThat(runStore.written).hasSize(1);
+    }
+
+    @Test
+    void two_simultaneous_asks_on_one_conversation_do_not_overlap() throws Exception {
+        long id = repository.create("东鹏饮料", "605499", "东鹏饮料");
+        engine.result = answer();
+        engine.pauseMillis = 1_000;
+        engine.entered = new CountDownLatch(1);
+        MockMvc firstClient = MockMvcBuilders.standaloneSetup(controller).build();
+        MockMvc secondClient = MockMvcBuilders.standaloneSetup(controller).build();
+        CountDownLatch started = new CountDownLatch(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> first = pool.submit(ask(firstClient, started, id, "东鹏饮料第一问"));
+            Future<Integer> second = pool.submit(ask(secondClient, started, id, "东鹏饮料第二问"));
+
+            assertThat(engine.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150);
+            assertThat(engine.inFlight.get()).isEqualTo(1);
+            assertThat(engine.maxInFlight.get()).isEqualTo(1);
+
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(engine.maxInFlight.get()).isEqualTo(1);
+        assertThat(engine.spans).hasSize(2);
+        long[] earlier = engine.spans.get(0)[0] <= engine.spans.get(1)[0]
+                ? engine.spans.get(0)
+                : engine.spans.get(1);
+        long[] later = earlier == engine.spans.get(0) ? engine.spans.get(1) : engine.spans.get(0);
+        assertThat(later[0]).isGreaterThanOrEqualTo(earlier[1]);
+        assertThat(repository.messages(id))
+                .extracting(StoredMessage::role)
+                .containsExactly("user", "assistant", "user", "assistant");
+    }
+
+    private Callable<Integer> ask(
+            MockMvc client, CountDownLatch started, long conversationId, String question) {
+        return () -> {
+            started.countDown();
+            if (!started.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("peer did not start");
+            }
+            MvcResult async =
+                    client.perform(
+                                    post("/api/ask")
+                                            .contentType(MediaType.APPLICATION_JSON)
+                                            .content(
+                                                    json.writeValueAsString(
+                                                            Map.of(
+                                                                    "conversation_id",
+                                                                    conversationId,
+                                                                    "question",
+                                                                    question))))
+                            .andExpect(request().asyncStarted())
+                            .andReturn();
+            client.perform(asyncDispatch(async)).andExpect(status().isOk());
+            return 200;
+        };
     }
 
     private String perform(String question) throws Exception {
@@ -265,11 +338,21 @@ class AskControllerTest {
         private AskResult result;
         private RuntimeException failure;
         private List<String> deltas = List.of();
+        private long pauseMillis;
+        private CountDownLatch entered;
+        private final AtomicInteger inFlight = new AtomicInteger();
+        private final AtomicInteger maxInFlight = new AtomicInteger();
+        private final List<long[]> spans = new CopyOnWriteArrayList<>();
 
         void clear() {
             result = null;
             failure = null;
             deltas = List.of();
+            pauseMillis = 0;
+            entered = null;
+            inFlight.set(0);
+            maxInFlight.set(0);
+            spans.clear();
         }
 
         @Override
@@ -282,10 +365,27 @@ class AskControllerTest {
             if (failure != null) {
                 throw failure;
             }
-            for (String delta : deltas) {
-                listener.text(delta);
+            int now = inFlight.incrementAndGet();
+            maxInFlight.accumulateAndGet(now, Math::max);
+            if (entered != null) {
+                entered.countDown();
             }
-            return result;
+            long startedAt = System.nanoTime();
+            try {
+                if (pauseMillis > 0) {
+                    Thread.sleep(pauseMillis);
+                }
+                for (String delta : deltas) {
+                    listener.text(delta);
+                }
+                return result;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", interrupted);
+            } finally {
+                spans.add(new long[] {startedAt, System.nanoTime()});
+                inFlight.decrementAndGet();
+            }
         }
 
         @Override

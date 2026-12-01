@@ -5,6 +5,7 @@ import com.investmentresearch.core.agent.AgentProperties;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.port.CompanyDirectory;
 import com.investmentresearch.core.port.QuotePort;
+import com.investmentresearch.core.port.SingleInstanceLock;
 import com.investmentresearch.core.port.TradingRepository;
 import com.investmentresearch.core.tool.GetTradingStateTool;
 import com.investmentresearch.core.tool.SaveTradePlanTool;
@@ -91,9 +92,17 @@ public class TradingConfig {
             TradingDayGate gate,
             TradingRepository repository,
             TradingBroadcaster broadcaster,
-            TradingProperties props) {
+            TradingProperties props,
+            SingleInstanceLock instanceLock) {
         return new TradingScheduler(
-                service, executor, gate, repository, broadcaster, props, tradingClock());
+                service,
+                executor,
+                gate,
+                repository,
+                broadcaster,
+                props,
+                tradingClock(),
+                instanceLock);
     }
 
     /** 与聊天 registry 同类型，但不参与无限定符的按类型注入。 */

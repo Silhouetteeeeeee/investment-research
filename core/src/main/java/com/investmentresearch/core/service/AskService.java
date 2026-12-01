@@ -17,9 +17,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Port of {@code assistant/api.py:stream_answer}: route, persist, stream, save the run. */
 public final class AskService {
+    private static final Logger LOG = LoggerFactory.getLogger(AskService.class);
+
     static final String UNKNOWN_COMPANY_WARNING = "没认出你问的是哪家公司，请在问题里带上公司名或六位代码。";
 
     private static final long METER_INTERVAL_MS = 400;
@@ -32,6 +38,12 @@ public final class AskService {
     private final ContextMeter meter;
     private final RunStore runStore;
     private final Clock clock;
+    /**
+     * 同一个会话不能并行跑两轮。引擎是进程里共享的一个 HarnessAgent，会话状态、引用注册表文件和消息
+     * seq 都按会话写；交错会把后一次提问插进前一次的上下文里。锁按会话留着不删：删的瞬间另一个线程可能
+     * 刚拿到同一把锁的引用，再放进新锁就会又并行。
+     */
+    private final ConcurrentHashMap<Long, ReentrantLock> conversationLocks = new ConcurrentHashMap<>();
 
     public AskService(
             ConversationRepository repository,
@@ -83,6 +95,23 @@ public final class AskService {
                             buildTitle(route.name(), question), route.code(), route.name());
         }
         long cid = current;
+        ReentrantLock lock = conversationLocks.computeIfAbsent(cid, id -> new ReentrantLock(true));
+        try {
+            lock.lockInterruptibly();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            LOG.warn("同一会话已有提问在进行，本次等待被中断：conversation={}", cid);
+            out.complete();
+            return;
+        }
+        try {
+            askLocked(out, cid, route, notice, question);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void askLocked(Sink out, long cid, Route route, String notice, String question) {
         out.send(
                 event(
                         "type", "state",
@@ -135,15 +164,24 @@ public final class AskService {
         try {
             answer = engine.ask(cid, route.code(), route.name(), question, listener);
         } catch (RuntimeException error) {
-            String text = "研究失败：" + errorText(error);
+            LOG.warn(
+                    "研究失败 conversation={} code={}",
+                    cid,
+                    AskErrorCodes.RESEARCH_FAILED,
+                    error);
+            String text = AskErrorCodes.RESEARCH_FAILED_TEXT;
             // 引擎失败也带着已经跑完的那次运行记录（agent.py:563,720-723），
-            // 页面靠 message.run.id 才打得开这条失败消息的时间线
+            // 页面靠 message.run.id 才打得开这条失败消息的时间线。原文只留在日志和运行记录里。
             Map<String, Object> run =
                     writeRun(error instanceof EngineFailure failure ? failure.run() : null);
-            repository.append(cid, "error", event("text", text, "run", run));
+            repository.append(
+                    cid,
+                    "error",
+                    event("text", text, "code", AskErrorCodes.RESEARCH_FAILED, "run", run));
             out.send(
                     event(
                             "type", "error",
+                            "code", AskErrorCodes.RESEARCH_FAILED,
                             "text", text,
                             "conversation_id", cid,
                             "run", run));
@@ -269,12 +307,6 @@ public final class AskService {
         }
         String value = name == null ? "" : name.strip();
         return value.isEmpty() ? text : value + " · " + text;
-    }
-
-    /** Python's {@code f"{error}"}: an exception without a message contributes nothing. */
-    private static String errorText(RuntimeException error) {
-        String message = error.getMessage();
-        return message == null ? "" : message;
     }
 
     private static Map<String, Object> event(Object... pairs) {
