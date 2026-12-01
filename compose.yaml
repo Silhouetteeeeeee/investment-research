@@ -3,18 +3,21 @@ services:
     build: .
     image: investment-research:latest
     restart: unless-stopped
-    ports:
-      # Only the app port is published. The management port (8081) stays inside
-      # the container and is reachable only by the image's HEALTHCHECK.
-      - "80:8080"
+    expose:
+      # Not published. TLS ends at the proxy; this port stays on the compose network.
+      - "8080"
     environment:
-      # Fails compose up loudly instead of starting tokenless and crash-looping.
-      APP_API_TOKEN: ${APP_API_TOKEN:?APP_API_TOKEN 未设置，请先写进 .env}
+      # Fails compose up loudly instead of starting without an owner password.
+      APP_OWNER_USERNAME: ${APP_OWNER_USERNAME:-owner}
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:?APP_OWNER_PASSWORD 未设置，请先写进 .env}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       BAIDU_API_KEY: ${BAIDU_API_KEY}
       XQ_TOKEN: ${XQ_TOKEN}
       APP_DATA_DIR: /app/var
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+      # Trust X-Forwarded-Proto from Caddy so the session cookie is marked Secure.
+      # Safe only because 8080 is not published.
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
       # 留空则不启用 tracing。collector 在 future profile 里只是占位，没有配 exporter。
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-investment-research}
@@ -24,6 +27,17 @@ services:
       - ./skills:/app/skills:ro
     # graceful shutdown budgets 30s; give Docker a little more before SIGKILL.
     stop_grace_period: 35s
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/certs:/certs:ro
 
   # Reserved for later phases: config only, the app does not depend on them yet.
   redis:

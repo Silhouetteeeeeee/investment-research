@@ -1,0 +1,5 @@
+# 测试库每次都是新的，初始主人还停在 PENDING，需要一个够强的口令才能启动。
+app:
+  owner:
+    username: owner
+    password: owner-pass-1234

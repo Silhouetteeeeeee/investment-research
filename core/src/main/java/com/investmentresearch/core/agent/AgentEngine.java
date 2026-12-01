@@ -3,6 +3,7 @@ package com.investmentresearch.core.agent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.citation.CitationCheck;
 import com.investmentresearch.core.citation.CitationValidator;
 import com.investmentresearch.core.domain.Source;
@@ -78,7 +79,6 @@ import reactor.core.publisher.Mono;
 /** AgentScope harness assembly plus the per-run cache/citation/trace bookkeeping. */
 public final class AgentEngine implements AssistantEngine {
 
-    private static final String USER_ID = "default";
     private static final String COMPANY_KEY = "defaultCompany";
     /** 会话级引用注册表在会话目录里的文件名；只在本类的 get/save 中使用。 */
     private static final String SOURCES_KEY = "sources";
@@ -149,12 +149,13 @@ public final class AgentEngine implements AssistantEngine {
         recorder.start(conversationId, question);
         // Python api.py:71 —— 大盘问题不绑公司，否则工具会把「MARKET」当成公司名去解析
         String defaultCompany = QuestionRouter.MARKET_CODE.equals(code) ? "" : code;
-        RunState state = new RunState(conversationId, defaultCompany, listener, recorder);
+        ActingUser.Principal principal = ActingUser.require();
+        RunState state = new RunState(conversationId, defaultCompany, listener, recorder, principal);
         // 续聊可引用上一轮的来源；压缩会把历史里的工具结果换成摘要，所以另存一份注册表
         Map<String, Source> registry = knownSources(conversationId);
         RuntimeContext context =
                 RuntimeContext.builder()
-                        .userId(USER_ID)
+                        .userId(sessionUser())
                         .sessionId(Long.toString(conversationId))
                         .put(COMPANY_KEY, defaultCompany == null ? "" : defaultCompany)
                         .put(RunState.class, state)
@@ -262,7 +263,7 @@ public final class AgentEngine implements AssistantEngine {
         String sessionId = Long.toString(conversationId);
         try {
             stateStore
-                    .get(USER_ID, sessionId, "agent_state", AgentState.class)
+                    .get(sessionUser(), sessionId, "agent_state", AgentState.class)
                     .ifPresent(
                             state -> {
                                 for (Msg message : state.getContext()) {
@@ -277,7 +278,7 @@ public final class AgentEngine implements AssistantEngine {
         }
         try {
             stateStore
-                    .get(USER_ID, sessionId, SOURCES_KEY, SourcesFile.class)
+                    .get(sessionUser(), sessionId, SOURCES_KEY, SourcesFile.class)
                     .ifPresent(
                             file -> {
                                 for (Source source : file.sources()) {
@@ -293,7 +294,7 @@ public final class AgentEngine implements AssistantEngine {
     private void saveKnownSources(long conversationId, Map<String, Source> known) {
         try {
             stateStore.save(
-                    USER_ID,
+                    sessionUser(),
                     Long.toString(conversationId),
                     SOURCES_KEY,
                     new SourcesFile(List.copyOf(known.values())));
@@ -335,8 +336,8 @@ public final class AgentEngine implements AssistantEngine {
     @Override
     public void deleteSession(long conversationId) {
         String sessionId = Long.toString(conversationId);
-        agent.clearStateCache(USER_ID, sessionId);
-        stateStore.delete(USER_ID, sessionId);
+        agent.clearStateCache(sessionUser(), sessionId);
+        stateStore.delete(sessionUser(), sessionId);
         cache.clear(conversationId);
     }
 
@@ -584,6 +585,10 @@ public final class AgentEngine implements AssistantEngine {
         }
     }
 
+    private static String sessionUser() {
+        return Long.toString(ActingUser.requireId());
+    }
+
     private static String loadPrompt(String resource) {
         try (InputStream stream = AgentEngine.class.getResourceAsStream(resource)) {
             if (stream == null) {
@@ -643,7 +648,11 @@ public final class AgentEngine implements AssistantEngine {
             if (hit.isPresent()) {
                 result = hit.get().asCached();
             } else {
-                result = tools.run(getName(), arguments, state.defaultCompany);
+                // 工具可能在另一条线程上跑，这里把用户重新装上，档案和账本才不会串。
+                result =
+                        ActingUser.call(
+                                state.principal,
+                                () -> tools.run(getName(), arguments, state.defaultCompany));
                 if (cacheable && result.ok()) {
                     cache.put(state.conversationId, getName(), arguments, company, result);
                     String normalized = result.company() == null ? "" : result.company();
@@ -679,6 +688,7 @@ public final class AgentEngine implements AssistantEngine {
         private final String defaultCompany;
         private final StreamListener listener;
         private final RunRecorder recorder;
+        private final ActingUser.Principal principal;
         private final AtomicInteger round = new AtomicInteger();
         private final AtomicBoolean forcedNext = new AtomicBoolean();
         private final AtomicBoolean exceeded = new AtomicBoolean();
@@ -695,11 +705,13 @@ public final class AgentEngine implements AssistantEngine {
                 long conversationId,
                 String defaultCompany,
                 StreamListener listener,
-                RunRecorder recorder) {
+                RunRecorder recorder,
+                ActingUser.Principal principal) {
             this.conversationId = conversationId;
             this.defaultCompany = defaultCompany == null ? "" : defaultCompany;
             this.listener = listener;
             this.recorder = recorder;
+            this.principal = principal;
         }
 
         private String companyOf(Map<String, Object> arguments) {

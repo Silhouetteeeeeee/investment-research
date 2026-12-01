@@ -245,6 +245,7 @@ class ConversationControllerTest {
 
     @Test
     void delete_removes_conversation_messages_runs_and_session() throws Exception {
+        when(repository.find(9)).thenReturn(Optional.of(conversation(9, "东鹏饮料", "605499", 2)));
         when(repository.messages(9))
                 .thenReturn(
                         List.of(

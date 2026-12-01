@@ -3,6 +3,7 @@ package com.investmentresearch.core.trading;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.investmentresearch.core.auth.ActingUser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,16 @@ class TradingExperienceTest {
             Clock.fixed(Instant.parse("2026-11-07T07:05:00Z"), ZoneId.of("Asia/Shanghai"));
 
     @TempDir Path dir;
+
+    @org.junit.jupiter.api.BeforeEach
+    void signIn() {
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void signOut() {
+        ActingUser.clear();
+    }
 
     private TradingExperience experience() {
         return new TradingExperience(dir.resolve("trading"), CLOCK);
@@ -49,7 +60,7 @@ class TradingExperienceTest {
         experience.save("第二版");
 
         assertThat(experience.read()).isEqualTo("第二版");
-        assertThat(Files.readString(dir.resolve("trading").resolve("experience.md.bak")))
+        assertThat(Files.readString(dir.resolve("trading").resolve("1").resolve("experience.md.bak")))
                 .isEqualTo("第一版");
     }
 

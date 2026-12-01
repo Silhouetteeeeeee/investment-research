@@ -202,8 +202,8 @@ LLM Judge 按 `eval/judge-prompt.md` 打 grounding/coverage/reasoning/clarity �
 export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10
 ./mvnw verify && ./mvnw spotless:check          # 本地全绿基线
 # 起服务（需真实 key 才能测模型）
-APP_API_TOKEN=... DEEPSEEK_API_KEY=... java -jar app/target/app-0.1.0-SNAPSHOT.jar
-APP_API_TOKEN=... bash scripts/smoke.sh         # 4 项 HTTP 断言
+APP_OWNER_PASSWORD=... DEEPSEEK_API_KEY=... java -jar app/target/app-0.1.0-SNAPSHOT.jar
+APP_OWNER_PASSWORD=... bash scripts/smoke.sh    # 4 项 HTTP 断言
 # 浏览器提问「东鹏饮料靠什么赚钱」，检查 [[profile:605499]] 等引用与运行详情
 ```
 

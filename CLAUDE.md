@@ -42,7 +42,7 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 
 ## 3. 硬约束（违反即是事故）
 
-1. **密钥只从环境变量读**：`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_API_TOKEN`。不写进仓库、日志、错误消息、测试、文档。
+1. **密钥只从环境变量读**：`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_OWNER_PASSWORD`。不写进仓库、日志、错误消息、测试、文档。
 2. **Python 仓库只读**：`D:\Programming\PythonProject` 与 `data/stock.db` 都不改。
 3. **管理端口 8081 不对外**：`management.server.address=127.0.0.1`，只暴露 `health`；compose 不发布 8081。
 4. **`.env`、`*.db`、`var/` 不提交**（`.gitignore` 已覆盖，别绕开）。

@@ -128,7 +128,10 @@ public class ConversationController {
     }
 
     @PostMapping("/api/conversations/{id}/delete")
-    public Map<String, Object> delete(@PathVariable("id") long id) {
+    public ResponseEntity<Map<String, Object>> delete(@PathVariable("id") long id) {
+        if (repository.find(id).isEmpty()) {
+            return notFound();
+        }
         List<String> runIds = new ArrayList<>();
         for (StoredMessage message : repository.messages(id)) {
             Object run = message.payload().get("run");
@@ -149,9 +152,7 @@ public class ConversationController {
         if (engine != null) {
             engine.deleteSession(id);
         }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("ok", true);
-        return body;
+        return ResponseEntity.ok(Map.of("ok", true));
     }
 
     /** {@code assistant/api.py:293-308}: raw 不外泄，只留页面会读的字段。 */

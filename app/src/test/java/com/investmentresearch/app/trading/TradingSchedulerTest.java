@@ -16,7 +16,9 @@ import com.investmentresearch.app.config.TradingProperties;
 import com.investmentresearch.core.domain.trade.PhaseRecord;
 import com.investmentresearch.core.domain.trade.TradePlan;
 import com.investmentresearch.core.domain.trade.TradingPhase;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.port.TradingRepository;
+import com.investmentresearch.core.port.UserDirectory;
 import com.investmentresearch.core.trading.TradingDayGate;
 import com.investmentresearch.core.trading.TradingExecutor;
 import com.investmentresearch.core.trading.TradingService;
@@ -46,8 +48,10 @@ class TradingSchedulerTest {
     private final MutableClock clock = new MutableClock("2026-11-07T09:25:00");
 
     private TradingScheduler scheduler() {
+        UserDirectory users =
+                () -> List.of(new ActingUser.Principal(1, "owner", "OWNER"));
         return new TradingScheduler(
-                service, executor, gate, repo, broadcaster,
+                service, executor, gate, repo, broadcaster, users,
                 new TradingProperties(true, 10, 15), clock);
     }
 
@@ -200,7 +204,7 @@ class TradingSchedulerTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> event = ArgumentCaptor.forClass(Map.class);
-        verify(broadcaster).publish(event.capture());
+        verify(broadcaster).publish(eq(1L), event.capture());
         assertThat(event.getValue()).containsEntry("type", "monitor");
         assertThat(event.getValue()).containsEntry("checked_at", "2026-11-07 10:00:00");
     }

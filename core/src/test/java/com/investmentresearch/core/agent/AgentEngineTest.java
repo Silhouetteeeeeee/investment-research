@@ -2,6 +2,7 @@ package com.investmentresearch.core.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.domain.ToolSchema;
@@ -37,6 +38,12 @@ class AgentEngineTest {
     void setUp() throws IOException {
         skillsDir = realSkillsDir();
         dataDir = Files.createDirectories(root.resolve("data"));
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearUser() {
+        ActingUser.clear();
     }
 
     @Test
@@ -228,7 +235,7 @@ class AgentEngineTest {
                 new FakeProfileTool());
         first.ask(1, "605499", "东鹏饮料", "第一个问题", new RecordingListener());
 
-        Path sessionDir = dataDir.resolve("sessions").resolve("default").resolve("1");
+        Path sessionDir = dataDir.resolve("sessions").resolve("1").resolve("1");
         assertThat(sessionDir.resolve("sources.json")).exists();
         // 压缩会把历史里的工具结果换成摘要；这里只留注册表，模拟压缩后再重启
         Files.delete(sessionDir.resolve("agent_state.json"));
@@ -253,7 +260,7 @@ class AgentEngineTest {
                                 ScriptedModel.text("营收 1 亿[[profile:605499]]。")),
                         new FakeProfileTool())
                 .ask(1, "605499", "东鹏饮料", "第一个问题", new RecordingListener());
-        Files.delete(dataDir.resolve("sessions").resolve("default").resolve("1").resolve("sources.json"));
+        Files.delete(dataDir.resolve("sessions").resolve("1").resolve("1").resolve("sources.json"));
 
         AgentEngine restarted =
                 engine(
@@ -324,11 +331,11 @@ class AgentEngineTest {
                 new JsonFileAgentStateStore(dataDir.resolve("sessions"));
 
         engine.ask(7, "605499", "东鹏饮料", "第一个问题", new RecordingListener());
-        assertThat(probe.exists("default", "7")).isTrue();
+        assertThat(probe.exists("1", "7")).isTrue();
 
         engine.deleteSession(7);
 
-        assertThat(probe.exists("default", "7")).isFalse();
+        assertThat(probe.exists("1", "7")).isFalse();
         engine.ask(7, "605499", "东鹏饮料", "第三个问题", new RecordingListener());
         assertThat(tool.runs.get()).isEqualTo(2);
     }

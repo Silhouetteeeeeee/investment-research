@@ -2,7 +2,7 @@
 
 投资助手的原生页面：Vue 3（global build，不需要打包）+ marked + DOMPurify，由
 Spring Boot 服务（`app` 模块）直接托管，接口在 `/api/**`，请求带
-`Authorization: Bearer <APP_API_TOKEN>`。
+登录后的 `HttpOnly` 会话 Cookie。页面不再把令牌放进 `localStorage`。
 
 - `index.html`：页面结构
 - `styles.css`：样式

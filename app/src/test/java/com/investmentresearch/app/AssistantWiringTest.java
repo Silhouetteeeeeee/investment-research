@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.investmentresearch.app.security.TestSessions;
 import com.investmentresearch.core.agent.AskResult;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.StreamListener;
@@ -46,7 +47,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         classes = Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "app.api-token=test-token",
             "spring.web.resources.static-locations=classpath:/test-web/",
             "management.server.port=0"
         })
@@ -129,7 +129,7 @@ class AssistantWiringTest {
                 .thenReturn(new AskResult("测试回答", List.of(), List.of(), List.of(), null, List.of()));
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("test-token");
+        headers.add(HttpHeaders.COOKIE, TestSessions.cookie(rest));
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setAccept(List.of(MediaType.TEXT_EVENT_STREAM));
         ResponseEntity<String> response =

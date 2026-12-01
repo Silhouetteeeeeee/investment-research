@@ -17,6 +17,7 @@ public class ConversationEntity {
     private String usageJson;
     private String createdAt;
     private String updatedAt;
+    private Long userId;
 
     /** Derived from the message table, not a conversation column. */
     @TableField(exist = false)
@@ -84,6 +85,14 @@ public class ConversationEntity {
 
     public void setUpdatedAt(String updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
     }
 
     public Integer getMessageCount() {

@@ -9,6 +9,7 @@ import com.github.tomakehurst.wiremock.common.Json;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import com.investmentresearch.app.Application;
+import com.investmentresearch.app.security.TestSessions;
 import com.investmentresearch.core.agent.AgentEngine;
 import com.investmentresearch.core.agent.AgentProperties;
 import com.investmentresearch.core.agent.AskResult;
@@ -71,7 +72,6 @@ import org.springframework.test.context.DynamicPropertySource;
         classes = Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "app.api-token=test-token",
             "DEEPSEEK_API_KEY=",
             "spring.web.resources.static-locations=classpath:/test-web/",
             "management.server.port=0"
@@ -215,7 +215,8 @@ class AskFlowTest {
                         .run(
                                 "--server.port=0",
                                 "--management.server.port=0",
-                                "--app.api-token=test-token",
+                                "--app.owner.username=owner",
+                                "--app.owner.password=owner-pass-1234",
                                 "--DEEPSEEK_API_KEY=",
                                 "--APP_DATA_DIR=" + dataDir,
                                 "--spring.datasource.url=jdbc:sqlite:file:" + DB + "?busy_timeout=5000",
@@ -320,7 +321,7 @@ class AskFlowTest {
 
     private List<JsonNode> ask(String question) throws Exception {
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("test-token");
+        headers.add(HttpHeaders.COOKIE, TestSessions.cookie(rest));
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setAccept(List.of(MediaType.TEXT_EVENT_STREAM));
         ResponseEntity<String> response =
@@ -343,8 +344,13 @@ class AskFlowTest {
     }
 
     private JsonNode getJson(TestRestTemplate client, String path) throws Exception {
+        String loginUrl = "/api/login";
+        if (path.startsWith("http")) {
+            int slash = path.indexOf('/', path.indexOf("//") + 2);
+            loginUrl = path.substring(0, slash) + "/api/login";
+        }
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth("test-token");
+        headers.add(HttpHeaders.COOKIE, TestSessions.cookie(client, loginUrl));
         ResponseEntity<String> response =
                 client.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);

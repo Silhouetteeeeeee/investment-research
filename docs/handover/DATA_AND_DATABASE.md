@@ -5,8 +5,8 @@
 | 存储 | 路径 | 内容 | 清理/保留 |
 | --- | --- | --- | --- |
 | SQLite | `${APP_DATA_DIR:./var}/app.db` | 42 张业务表（33 通用 + 9 交易）+ Flyway 历史（共 44 张） | 长期；每日备份保留 7 份 |
-| 运行原文 | `${APP_DATA_DIR}/runs/<run_id>.json` | 一次问答的时间线、阶段、问题、模型 | 保留最新 200 份（按 mtime 剪枝） |
-| Agent 会话状态 | `${APP_DATA_DIR}/sessions/default/**` | AgentScope `JsonFileAgentStateStore` | 删除会话时一起删 |
+| 运行原文 | `${APP_DATA_DIR}/runs/<userId>/<run_id>.json` | 一次问答的时间线、阶段、问题、模型 | 每个用户保留最新 200 份 |
+| Agent 会话状态 | `${APP_DATA_DIR}/sessions/<userId>/**` | AgentScope `JsonFileAgentStateStore` | 删除会话时一起删；旧的 `default/` 启动时挪到主人目录 |
 | Agent 工作区 | `${APP_DATA_DIR}/workspace/` | HarnessAgent 工作区 | 不清理 |
 | 进程内缓存 | 各适配器 `ConcurrentHashMap` | 行情/板块/筛选/复盘的短 TTL 结果 | 重启即失；见 §5 |
 | 工具结果缓存 | `core.agent.ToolCallCache` | 按会话的 `ToolResult` | 删会话时清，另有 500 会话 / 200 条每会话 / 30 分钟 TTL 上限；17 个时效性工具不入缓存 |
@@ -29,7 +29,8 @@
 | V10 | `V10__research_memory.sql` | `company_memory`、`memory_fact`、`memory_hypothesis`、`memory_conclusion`、`memory_question`、`memory_change` | 每张记忆表 `id` 自增 + `UNIQUE(code, <x>_id)`；`memory_fact` 另 `UNIQUE(code, dedupe_key)`；`memory_change` 外键指向 `memory_conclusion(code,conclusion_id)`；索引若干；触发器 `memory_change_no_update` / `memory_change_no_delete` |
 | V11 | `V11__daily_reports.sql` | `daily_reports` | `trade_date PK, saved_at, payload` |
 | V12 | `V12__kline_daily.sql` | `kline_daily` | PK `(code, trade_date)`，`WITHOUT ROWID`；前复权 OHLCV/额 + `fetched_at`（epoch ms）；约 41 KB/只（500 根） |
-| V13 | `V13__trading.sql` | `trade_account`、`trade_position`、`trade_plan`、`trade_plan_item`、`trade_order`、`trade_journal`、`trading_phase`、`trading_tick`、`trading_equity` | 账户单行（`id=1`，现金/权益，单位分）；持仓 PK `code`；计划按 `trade_date` 一版（`version` 递增）；计划项 `status` 由条件 UPDATE `claim` 推进；`trading_phase` 每阶段一行（`phase` + `trade_date`，`status/run_id/payload_json/error`）；`trading_tick` 按 `(trade_date, checked_at)`；`trading_equity` PK `trade_date` |
+| V13 | `V13__trading.sql` | 交易表（已被 V15 改成按用户） | 见 V15 |
+| V15 | `V15__accounts.sql` | `app_user`、`user_session`，并给对话、研究档案、交易账本加上 `user_id` | 初始主人 id=1、口令占位 `PENDING`；已有行归到这个用户。档案唯一键变成 `(user_id, code, 业务 id)`；交易账户主键改为 `user_id`。`daily_reports`、行情缓存仍是全局市场数据 |
 
 设计文档要求「SQLite / MySQL 双方言目录」，**目前只有 `sqlite` 目录**，MySQL 迁移与 Testcontainers 属阶段 4（未实现）。
 

@@ -30,7 +30,7 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 
 ## 3. 不可违反的约束
 
-1. **密钥只从环境变量读**：`DEEPSEEK_API_KEY`、`XQ_TOKEN`、`APP_API_TOKEN`。不要写进仓库、日志、错误消息、测试。
+1. **密钥只从环境变量读**：`DEEPSEEK_API_KEY`、`XQ_TOKEN`、`APP_OWNER_PASSWORD`。不要写进仓库、日志、错误消息、测试。
 2. **Python 仓库 `D:\Programming\PythonProject` 是只读金标准**，包括 `data/stock.db`。不要改它，也不要把它当成当前工程。
 3. **管理端口 8081 不对外**：`management.server.address=127.0.0.1`，只暴露 `health`；compose 不发布 8081。
 4. **`.env`、`*.db`、`var/` 不提交**；`.gitignore` 已有规则，别绕开。

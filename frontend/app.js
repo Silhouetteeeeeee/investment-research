@@ -11,31 +11,16 @@ const RATIO_KEY = "front_split_ratio";
 const MAX_SOURCE_ROWS = 6;
 const MIN_RATIO = 22;
 const MAX_RATIO = 78;
-const TOKEN_KEY = "ir_token";
-
-// 访问令牌只存在浏览器本地，随请求头发送；401 时问一次并重试一次，不再循环
-function askToken() {
-  const entered = window.prompt("请输入访问令牌");
-  if (!entered) return null;
-  const token = entered.trim();
-  if (!token) return null;
-  localStorage.setItem(TOKEN_KEY, token);
-  return token;
-}
-
+// 会话在 HttpOnly Cookie 里，脚本读不到。401 时只通知页面回到登录，不再弹令牌框。
 async function apiFetch(url, options = {}) {
-  const opts = { ...options, headers: { ...(options.headers || {}) } };
-  const sent = localStorage.getItem(TOKEN_KEY);
-  if (sent) opts.headers.Authorization = `Bearer ${sent}`;
-  let response = await fetch(url, opts);
-  if (response.status === 401) {
-    // 并行请求会同时 401；先看别的请求是否已经问到并保存了新的令牌，避免连续弹两次
-    const stored = localStorage.getItem(TOKEN_KEY);
-    const fresh = stored && stored !== sent ? stored : askToken();
-    if (fresh) {
-      opts.headers.Authorization = `Bearer ${fresh}`;
-      response = await fetch(url, opts);
-    }
+  const opts = {
+    ...options,
+    credentials: "same-origin",
+    headers: { ...(options.headers || {}) },
+  };
+  const response = await fetch(url, opts);
+  if (response.status === 401 && !String(url).includes("/api/login")) {
+    window.dispatchEvent(new Event("ir-unauthorized"));
   }
   return response;
 }
@@ -1276,6 +1261,16 @@ createApp({
       tradingRetry: 0,
       tradingTimer: null,
       tradingCite: null,
+      me: null,
+      authChecked: false,
+      booted: false,
+      loginName: "",
+      loginPassword: "",
+      loginError: "",
+      showCreate: false,
+      createName: "",
+      createPassword: "",
+      createMessage: "",
     };
   },
   computed: {
@@ -1700,11 +1695,11 @@ createApp({
       this.closeTradingStream();
       const controller = new AbortController();
       this.tradingStream = controller;
-      const headers = {};
-      const token = localStorage.getItem(TOKEN_KEY);
-      if (token) headers.Authorization = `Bearer ${token}`;
       try {
-        const response = await fetch("/api/trading/stream", { headers, signal: controller.signal });
+        const response = await fetch("/api/trading/stream", {
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
         if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
         this.tradingRetry = 0;
         const reader = response.body.getReader();
@@ -2187,6 +2182,67 @@ createApp({
       if (state.id) localStorage.setItem(SPLIT_KEY, String(state.id));
       else localStorage.removeItem(SPLIT_KEY);
     },
+    async loadMe() {
+      try {
+        const response = await apiFetch("/api/me");
+        this.me = response.ok ? await response.json() : null;
+      } catch (error) {
+        this.me = null;
+      } finally {
+        this.authChecked = true;
+      }
+    },
+    async login() {
+      this.loginError = "";
+      const response = await apiFetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: this.loginName.trim(), password: this.loginPassword }),
+      });
+      if (response.status === 429) {
+        const body = await response.json().catch(() => ({}));
+        const wait = body.retry_after_seconds ? `请 ${body.retry_after_seconds} 秒后再试` : "请稍后再试";
+        this.loginError = `登录已暂时锁定，${wait}`;
+        return;
+      }
+      if (!response.ok) {
+        this.loginError = "用户名或密码不正确";
+        return;
+      }
+      this.loginPassword = "";
+      await this.loadMe();
+      if (this.me) await this.boot();
+    },
+    async logout() {
+      await apiFetch("/api/logout", { method: "POST" });
+      window.location.reload();
+    },
+    async createUser() {
+      this.createMessage = "";
+      const response = await apiFetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: this.createName.trim(), password: this.createPassword }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (response.ok) {
+        this.createMessage = `已创建 ${body.username}`;
+        this.createName = "";
+        this.createPassword = "";
+        return;
+      }
+      this.createMessage = body.error || "创建失败";
+    },
+    async boot() {
+      if (this.booted) return;
+      this.booted = true;
+      this.splitRatio = Number(localStorage.getItem(RATIO_KEY)) || 52;
+      await this.refresh();
+      const left = Number(localStorage.getItem(STORAGE_KEY));
+      if (left && this.$refs.leftPane) this.$refs.leftPane.open(left);
+      const right = Number(localStorage.getItem(SPLIT_KEY));
+      if (right) this.openInRight(right);
+    },
   },
   created() {
     this.sourceMsg = null;
@@ -2213,12 +2269,11 @@ createApp({
     window.removeEventListener("keydown", this.onEscape);
   },
   async mounted() {
-    this.splitRatio = Number(localStorage.getItem(RATIO_KEY)) || 52;
-    await this.refresh();
-    const left = Number(localStorage.getItem(STORAGE_KEY));
-    if (left) this.$refs.leftPane.open(left);
-    const right = Number(localStorage.getItem(SPLIT_KEY));
-    if (right) this.openInRight(right);
+    window.addEventListener("ir-unauthorized", () => {
+      this.me = null;
+    });
+    await this.loadMe();
+    if (this.me) await this.boot();
     // 启动动画等这个信号；页面没有动画时它只是一个空事件
     window.dispatchEvent(new Event("app-ready"));
   },

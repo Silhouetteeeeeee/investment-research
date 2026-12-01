@@ -77,8 +77,8 @@
 | # | 风险 | 证据 | 处理建议 |
 | --- | --- | --- | --- |
 | 1 | **本机 IDE 配置里疑似存在真实模型密钥**（不在 git 中，但文件在磁盘上） | `.idea/workspace.xml` 第 63 行附近（`.idea/` 已被忽略） | 交接或共享目录前清理该文件；如确为真实 key，**轮换**。本次文档不复制其值 |
-| 2 | 明文 HTTP + 浏览器 `localStorage` 长期令牌 | README 部署风险段 | 公网必须前置 TLS 反代或走 VPN/SSH 隧道 |
-| 3 | `APP_API_TOKEN` 只校验非空 + ASCII，不校验最小长度 | `ApiTokenProperties`；`.env.example` 说 ≥32 | 部署时用 `openssl rand -hex 32`；代码层可补长度校验 |
+| 2 | 已改为会话 Cookie + Compose 只发布 443。应用容器内部仍是 HTTP | `compose.yaml`、`deploy/Caddyfile` | 不要把 8080 发布出去 |
+| 3 | 静态令牌已删除。口令有长度和字符类校验；BCrypt 只使用前 72 字节，超长直接拒绝 | `PasswordPolicy` | 保持 |
 | 4 | 管理端口 8081 只听回环且只暴露 health | `application.yml` | 保持；不要在 compose 里发布 |
 | 5 | `XQ_TOKEN` 通过 compose 注入但无人使用 | 见 §1 #4 | 要么删，要么实现，避免「以为配了就生效」 |
 | 6 | 无速率限制；审计日志已补（`/api/**` 单行 JSON 写 `var/logs/audit.log`） | `AuditLogFilter`；代码中无速率限制 | 单用户场景可接受；公网暴露前评估限流 |

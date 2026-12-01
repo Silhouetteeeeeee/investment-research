@@ -3,6 +3,7 @@ package com.investmentresearch.data.adapter.memory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.research.MemoryException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,6 +42,12 @@ class ResearchMemoryStoreTest {
         dataSource.setDriverClassName("org.sqlite.JDBC");
         jdbc = new JdbcTemplate(dataSource);
         store = new ResearchMemoryStore(jdbc);
+        ActingUser.set(new ActingUser.Principal(1, "owner", "OWNER"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void signOut() {
+        ActingUser.clear();
     }
 
     @Test
@@ -108,7 +115,9 @@ class ResearchMemoryStoreTest {
                         pool.submit(
                                 () -> {
                                     start.await();
-                                    return store.append("600519", "facts", fact, "贵州茅台");
+                                    return ActingUser.call(
+                                            new ActingUser.Principal(1, "owner", "OWNER"),
+                                            () -> store.append("600519", "facts", fact, "贵州茅台"));
                                 }));
             }
             List<Map<String, Object>> results = new ArrayList<>();
@@ -120,6 +129,23 @@ class ResearchMemoryStoreTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void another_user_does_not_see_the_record() {
+        store.append(
+                "600519",
+                "facts",
+                Map.of(
+                        "fact_type", "经营数据",
+                        "content", "只有主人的事实",
+                        "report_period", "2026-09-30",
+                        "source_id", "finance:600519:2026-09-30"),
+                "贵州茅台");
+
+        ActingUser.set(new ActingUser.Principal(2, "ada", "USER"));
+        assertThat(store.companies("茅台")).isEmpty();
+        assertThat(store.detail("600519", "", null)).isNull();
     }
 
     @Test

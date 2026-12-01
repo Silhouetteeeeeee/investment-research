@@ -1774,3 +1774,47 @@ details.trace[open] summary::before { transform: rotate(90deg); }
 .trading-cite-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 12.5px; }
 .trading-cite-head .icon-btn { margin-left: auto; }
 .trading-cite-meta { margin-top: 8px; color: var(--dim-2); font-size: 11px; }
+
+.login-gate {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+}
+.login-card {
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-deep);
+}
+.login-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.login-card input,
+.create-user input {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  padding: 0 10px;
+}
+.login-lead, .login-error, .who { color: var(--dim); font-size: 12.5px; }
+.login-error { color: #ffb4b4; }
+.brand .logout {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+.create-user { display: flex; flex-direction: column; gap: 8px; }
+.who { padding: 0 4px; }

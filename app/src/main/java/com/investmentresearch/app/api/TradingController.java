@@ -1,6 +1,7 @@
 package com.investmentresearch.app.api;
 
 import com.investmentresearch.app.trading.TradingBroadcaster;
+import com.investmentresearch.core.auth.ActingUser;
 import com.investmentresearch.core.trading.TradingView;
 import java.util.List;
 import java.util.Map;
@@ -65,7 +66,8 @@ public class TradingController {
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream() {
-        return broadcaster.subscribe();
+        long userId = ActingUser.current().map(ActingUser.Principal::id).orElse(0L);
+        return broadcaster.subscribe(userId);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
