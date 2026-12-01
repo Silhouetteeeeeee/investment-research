@@ -11,7 +11,7 @@
 | `assistant/api.py`（SSE/路由） | 提问流式问答、8 类 SSE 事件 | `app.api.AskController` + `core.service.AskService` + `app.api.SseWriter` | `SseEmitter` + 虚拟线程执行器 | 已实现 | `AskController.java:41`、`AskService.java:60` |
 | `assistant/api.py`（会话/证据/运行接口） | 历史、证据、运行详情、删除 | `app.api.ConversationController` | 直接端口调用 | 已实现 | `ConversationController.java:27-155` |
 | `assistant/api.py`（研究档案接口） | `/api/research/companies*` | `app.api.ResearchController` | 直接端口调用 | 已实现 | `ResearchController.java:23-56` |
-| `api.py` 的 `route_question` | 公司/大盘识别 | `core.service.QuestionRouter` | 重写（六位代码 > 名称 > 大盘） | 已实现 | `QuestionRouter.java:46-64` |
+| `api.py` 的 `route_question` | 公司/大盘识别 | `core.service.QuestionRouter` | 重写后已分叉：名称可压过另一家代码，概念问题走 `GENERAL`，弱大盘词不再单独触发 | 已实现 | `QuestionRouter`、`CompanyIndex` |
 | `api.py` 的 `agent_for`（按会话缓存 agent、回放历史） | 会话恢复 | AgentScope `JsonFileAgentStateStore`（`APP_DATA_DIR/sessions`） | 换框架，状态存文件 | 已实现（机制不同） | `AgentEngine.java:111,365-386` |
 | `assistant/agent.py` LLM 循环 | ReAct 循环、10 轮、temperature 0.3 | `core.agent.AgentEngine` + `AgentFactory` + `AgentProperties` | 用 `HarnessAgent` 重建 | 已实现（框架不同） | `AgentEngine.java:355-394`、`AgentProperties.java:8-15` |
 | `agent.py` 上下文压缩（55k 软/80k 硬、摘要、裁剪） | 上下文管理 | `CompactionConfig(triggerTokens=80_000)` + `ContextMeter` | 只用框架硬阈值 | **部分实现** | `AgentEngine.java:373`、`ContextMeter.java:22` |

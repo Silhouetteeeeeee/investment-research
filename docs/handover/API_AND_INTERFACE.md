@@ -104,7 +104,7 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
 
 | type | 字段 | 何时发 |
 | --- | --- | --- |
-| `warning` | `text` | 没识别出公司；只此一条，连接随后结束 |
+| `warning` | `text` | 没识别出公司，且问题也不是概念/通用问答；只此一条，连接随后结束 |
 | `state` | `conversation_id`、`code`、`name`、`notice` | 路由完成后；`notice` 仅在切换公司/大盘时非空：「已切换到 X（code），开始新对话。」 |
 | `meter` | `usage` | 初始一次；流式文本每 ≥400ms 一次；`discard`/`tool` 后各一次 |
 | `text` | `delta` | 模型流式输出片段 |

@@ -9,6 +9,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
@@ -187,6 +188,21 @@ class StockDirectoryAdapterTest {
         server.verify(
                 1,
                 getRequestedFor(urlPathEqualTo(CLIST_PATH)).withQueryParam("pn", equalTo("1")));
+    }
+
+    @Test
+    void stock_list_is_cached_until_the_table_revision_changes() {
+        List<StockRef> first = adapter.all();
+        assertThat(adapter.all()).isSameAs(first);
+        assertThat(adapter.byCode("SH605499")).contains(new StockRef("605499", "东鹏饮料"));
+        assertThat(adapter.byName("东鹏饮料")).contains(new StockRef("605499", "东鹏饮料"));
+
+        mapper.update(
+                null, Wrappers.<StockEntity>update().set("refreshed_at", "2099-01-01 00:00:00"));
+
+        List<StockRef> reloaded = adapter.all();
+        assertThat(reloaded).isNotSameAs(first).hasSize(first.size());
+        assertThat(adapter.byCode("605499")).contains(new StockRef("605499", "东鹏饮料"));
     }
 
     @Test
