@@ -3,6 +3,7 @@ package com.investmentresearch.core.tool;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.port.ResearchMemoryPort;
+import com.investmentresearch.core.research.TrustScope;
 import com.investmentresearch.core.service.CompanyResolver;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,6 +41,11 @@ public final class ListResearchMemoryTool extends CompanyTool {
         data.put("code", code);
         data.put("archive", true);
         data.putAll(summary);
+        if (TrustScope.reviewedOnly()) {
+            // 摘要只有最近一条结论的前 60 字，可能是未复核正文
+            data.remove("conclusion");
+            data.put("reviewed_only", true);
+        }
         return ToolResult.ok(code, null, List.of(source), data);
     }
 }

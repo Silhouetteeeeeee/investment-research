@@ -1,7 +1,9 @@
 package com.investmentresearch.data.upstream;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -14,17 +16,22 @@ import java.util.concurrent.Semaphore;
 import java.util.zip.GZIPInputStream;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.util.StreamUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
  * RestClient + JDK HttpClient 实现：直连、60s 超时、最多两次尝试（IOException 与 5xx 重试，4xx 不重试），
  * 全局最多 4 个并发请求。信号量只包住单次尝试，退避前已释放，重试路径不会自锁。
+ *
+ * <p>主机必须在 {@link UpstreamHosts} 里。不自动跟随跳转：每一跳都重新校验主机，避免允许的站点
+ * 把请求转到任意地址。响应体（含 gzip 解压后）超过 {@link #MAX_BODY_BYTES} 即失败。
  */
 public class RestClientUpstreamClient implements UpstreamClient {
     static final int MAX_ATTEMPTS = 2;
     static final int MAX_CONCURRENT = 4;
+    static final int MAX_REDIRECTS = 3;
+    /** 涨停池一页上万条，留到 16MB；再大就当异常响应丢掉。 */
+    static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
     static final Duration TIMEOUT = Duration.ofSeconds(60);
     static final long RETRY_DELAY_MS = 500;
     static final String USER_AGENT =
@@ -34,14 +41,26 @@ public class RestClientUpstreamClient implements UpstreamClient {
     private static final Semaphore PERMITS = new Semaphore(MAX_CONCURRENT);
 
     private final RestClient restClient;
+    private final boolean allowLoopback;
 
     public RestClientUpstreamClient() {
+        this(false);
+    }
+
+    /** 测试把上游指到本机 WireMock 时用。生产装配走无参构造，不放行回环地址。 */
+    public static RestClientUpstreamClient allowingLoopback() {
+        return new RestClientUpstreamClient(true);
+    }
+
+    private RestClientUpstreamClient(boolean allowLoopback) {
+        this.allowLoopback = allowLoopback;
         HttpClient httpClient =
                 HttpClient.newBuilder()
                         .connectTimeout(TIMEOUT)
                         // 不走系统代理：本机 http.proxyHost 会拦掉东财接口
                         .proxy(ProxySelector.of(null))
-                        .followRedirects(HttpClient.Redirect.NORMAL)
+                        // 跳转自己跟，每一跳都要重新过主机名单
+                        .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(TIMEOUT);
@@ -65,30 +84,61 @@ public class RestClientUpstreamClient implements UpstreamClient {
 
     private String send(
             String method, String url, Map<String, String> headers, String body, Charset charset) {
+        String currentMethod = method;
+        String currentUrl = url;
+        String currentBody = body;
+        int redirects = 0;
         for (int attempt = 1; ; attempt++) {
             RawResponse response;
             try {
-                response = attempt(method, url, headers, body);
-            } catch (RestClientException e) {
+                response = attempt(currentMethod, currentUrl, headers, currentBody);
+            } catch (UpstreamException error) {
+                throw error;
+            } catch (RestClientException error) {
+                UpstreamException nested = findUpstream(error);
+                if (nested != null) {
+                    throw nested;
+                }
                 if (attempt < MAX_ATTEMPTS) {
-                    sleepBeforeRetry(url);
+                    sleepBeforeRetry(currentUrl);
                     continue;
                 }
-                throw new UpstreamException(0, url, e);
+                throw new UpstreamException(0, currentUrl, error);
+            }
+            if (isRedirect(response.status())) {
+                if (redirects >= MAX_REDIRECTS) {
+                    throw new UpstreamException(response.status(), currentUrl);
+                }
+                URI next = nextUrl(currentUrl, response.location());
+                ensureAllowed(next);
+                // 301/302/303 按浏览器习惯改成 GET；307/308 保留方法和正文
+                if (response.status() == 303
+                        || ((response.status() == 301 || response.status() == 302)
+                                && !"GET".equals(currentMethod)
+                                && !"HEAD".equals(currentMethod))) {
+                    currentMethod = "GET";
+                    currentBody = null;
+                }
+                currentUrl = next.toString();
+                redirects++;
+                attempt = 0;
+                continue;
             }
             if (response.status() >= 200 && response.status() < 300) {
                 return new String(response.body(), charset);
             }
             if (response.status() < 500 || attempt >= MAX_ATTEMPTS) {
-                throw new UpstreamException(response.status(), url);
+                throw new UpstreamException(response.status(), currentUrl);
             }
-            sleepBeforeRetry(url);
+            sleepBeforeRetry(currentUrl);
         }
     }
 
     /** 单次尝试；信号量在返回或抛错前释放。 */
     private RawResponse attempt(
             String method, String url, Map<String, String> headers, String body) {
+        URI uri = parse(url);
+        ensureAllowed(uri);
         try {
             PERMITS.acquire();
         } catch (InterruptedException e) {
@@ -97,12 +147,6 @@ public class RestClientUpstreamClient implements UpstreamClient {
         }
         try {
             Map<String, String> safeHeaders = headers == null ? Map.of() : headers;
-            URI uri;
-            try {
-                uri = URI.create(url);
-            } catch (IllegalArgumentException e) {
-                throw new UpstreamException(0, url, e);
-            }
             RestClient.RequestBodySpec request =
                     restClient
                             .method(HttpMethod.valueOf(method))
@@ -118,30 +162,97 @@ public class RestClientUpstreamClient implements UpstreamClient {
             }
             return request.exchange(
                     (sent, response) -> {
-                        byte[] raw =
-                                response.getBody() == null
-                                        ? new byte[0]
-                                        : StreamUtils.copyToByteArray(response.getBody());
+                        byte[] raw = readAtMost(response.getBody(), url);
                         // 东财等接口会无视请求头直接 gzip，不抬头就按 UTF-8 解出乱码（CTRL-CHAR 31）
                         return new RawResponse(
                                 response.getStatusCode().value(),
                                 gunzipIfNeeded(
-                                        raw, response.getHeaders().getFirst("Content-Encoding")));
+                                        raw, response.getHeaders().getFirst("Content-Encoding"), url),
+                                response.getHeaders().getFirst("Location"));
                     });
         } finally {
             PERMITS.release();
         }
     }
 
-    private static byte[] gunzipIfNeeded(byte[] body, String contentEncoding) throws IOException {
+    private void ensureAllowed(URI uri) {
+        String rendered = uri == null ? "" : uri.toString();
+        if (uri == null || uri.getScheme() == null || uri.getHost() == null || uri.getUserInfo() != null) {
+            throw UpstreamException.rejected(rendered);
+        }
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            throw UpstreamException.rejected(rendered);
+        }
+        String host = uri.getHost();
+        if (allowLoopback && UpstreamHosts.loopback(host)) {
+            return;
+        }
+        if (!UpstreamHosts.allowed(host)) {
+            throw UpstreamException.rejected(rendered);
+        }
+    }
+
+    private static URI parse(String url) {
+        try {
+            return URI.create(url);
+        } catch (IllegalArgumentException error) {
+            throw new UpstreamException(0, url, error);
+        }
+    }
+
+    private static URI nextUrl(String current, String location) {
+        if (location == null || location.isBlank()) {
+            throw new UpstreamException(0, current);
+        }
+        try {
+            return URI.create(current).resolve(location.strip());
+        } catch (IllegalArgumentException error) {
+            throw new UpstreamException(0, current, error);
+        }
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    private static byte[] readAtMost(InputStream in, String url) throws IOException {
+        if (in == null) {
+            return new byte[0];
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = in.read(buffer)) >= 0) {
+            if (total > MAX_BODY_BYTES - read) {
+                throw UpstreamException.tooLarge(url);
+            }
+            total += read;
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] gunzipIfNeeded(byte[] body, String contentEncoding, String url)
+            throws IOException {
         if (body.length == 0
                 || contentEncoding == null
                 || !contentEncoding.toLowerCase(Locale.ROOT).contains("gzip")) {
             return body;
         }
         try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(body))) {
-            return in.readAllBytes();
+            return readAtMost(in, url);
         }
+    }
+
+    private static UpstreamException findUpstream(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof UpstreamException upstream) {
+                return upstream;
+            }
+        }
+        return null;
     }
 
     private static void sleepBeforeRetry(String url) {
@@ -153,5 +264,5 @@ public class RestClientUpstreamClient implements UpstreamClient {
         }
     }
 
-    private record RawResponse(int status, byte[] body) {}
+    private record RawResponse(int status, byte[] body, String location) {}
 }

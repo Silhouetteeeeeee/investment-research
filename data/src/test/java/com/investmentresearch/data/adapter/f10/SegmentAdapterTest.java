@@ -296,7 +296,7 @@ class SegmentAdapterTest {
         return new SegmentAdapter(
                 mapper,
                 stockMapper,
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + F10TestSupport.SEGMENTS_PATH,
                 clock,
                 transactionManager);

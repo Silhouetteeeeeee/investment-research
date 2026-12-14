@@ -107,7 +107,9 @@
 | 快讯/新闻 | 财联社 `cls.cn`（签名）、东财 `np-weblist`、央视 `tv.cctv.com` | `ClsNewsSource`、`EmNewsSource`、`CctvNewsSource` |
 | 海外指数 | 腾讯美股 K 线、新浪港股（GB18030） | `OverseasMarketSource` |
 
-统一封装：`RestClientUpstreamClient` —— 直连（`ProxySelector.of(null)`）、Chrome UA、连接/读取 60s、最多 2 次尝试（仅 IOException 与 5xx 重试，4xx 不重试）、全局并发 4、退避 500ms。异常统一为 `UpstreamException(status, url)`，message 里的查询串会被去掉。
+统一封装：`RestClientUpstreamClient` —— 直连（`ProxySelector.of(null)`）、Chrome UA、连接/读取 60s、最多 2 次尝试（仅 IOException 与 5xx 重试，4xx 不重试）、全局并发 4、退避 500ms。出站主机限定在 `UpstreamHosts`（东财、新浪、腾讯、同花顺、百度千帆、DeepSeek、央视、财联社、乐咕）；不自动跟随跳转，每一跳都重新校验主机，响应体（含 gzip 解压后）超过 16MB 即失败。`CctvNewsSource` 另外只抓 `cctv.com` 上的 http/https 链接。测试把上游指到本机时设置 `app.upstream.allow-loopback=true`，生产默认关闭。异常统一为 `UpstreamException(status, url)`，message 里的查询串会被去掉。
+
+研究档案：来源是 `web:` / `news:` / `announcement:` / `market:news:`，或正文带不可信指令的事实，写入时强制 `verification_status=待核验`。助手的 `update_research_record` 不能把它改成已核验；用户确认走上面的 confirm 接口。交易引擎读档案时只返回已核验事实，以及依据事实全部已核验且正文没有不可信指令的结论和假设。
 
 ## 6. 研究档案
 

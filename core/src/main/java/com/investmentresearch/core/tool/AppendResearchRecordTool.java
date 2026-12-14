@@ -5,6 +5,7 @@ import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.port.CompanyDirectory;
 import com.investmentresearch.core.port.ResearchMemoryPort;
 import com.investmentresearch.core.research.MemoryException;
+import com.investmentresearch.core.research.RecordTrust;
 import com.investmentresearch.core.service.CompanyResolver;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +36,16 @@ public final class AppendResearchRecordTool extends CompanyTool {
             Map<String, Object> result = memory.append(code, section, record, name);
             @SuppressWarnings("unchecked")
             Map<String, Object> appended = (Map<String, Object>) result.get("record");
+            if ("facts".equals(section)
+                    && RecordTrust.mustStayUnreviewed(
+                            MemoryToolSupport.text(record.get("source_id")),
+                            MemoryToolSupport.text(record.get("content")))) {
+                result = new LinkedHashMap<>(result);
+                result.put(
+                        "review_note",
+                        "这条事实来自网页、新闻、公告，或正文里带有不可信指令，已标为待核验。"
+                                + "请告诉用户到档案页确认；交易助手在确认或独立核验之前不会读取。");
+            }
             Source source =
                     MemoryToolSupport.source(code, section, appended, MemoryToolSupport.fetchedNow());
             return ToolResult.ok(code, null, List.of(source), result);

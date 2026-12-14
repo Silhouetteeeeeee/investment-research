@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.investmentresearch.core.port.ResearchMemoryPort;
 import com.investmentresearch.core.research.MemoryException;
 import com.investmentresearch.core.research.MemoryRules;
+import com.investmentresearch.core.research.RecordTrust;
 import java.nio.file.Path;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -244,6 +245,21 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                             if (!existsRecord(table[0], table[1], key, recordId)) {
                                 throw new MemoryException("记录不存在：" + recordId);
                             }
+                            // 待核验 → 已核验只能走用户确认，模型工具改不过去
+                            if ("facts".equals(section)
+                                    && "已核验".equals(String.valueOf(normalized.get("verification_status")))) {
+                                String current =
+                                        jdbc.queryForObject(
+                                                "SELECT verification_status FROM memory_fact WHERE code = ? AND fact_id = ?",
+                                                String.class,
+                                                key,
+                                                recordId);
+                                if (!"已核验".equals(current)) {
+                                    throw new MemoryException(
+                                            "待核验的事实不能由助手改成已核验。请用户在档案页确认；"
+                                                    + "若已用财报等结构化数据独立核对，由用户在确认时填来源编号。");
+                                }
+                            }
                             String now = now();
                             List<Object> args = new ArrayList<>(normalized.values());
                             args.add(now);
@@ -267,6 +283,62 @@ public class ResearchMemoryStore implements ResearchMemoryPort {
                         });
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("record", updated);
+        result.put("counts", counts(key));
+        return result;
+    }
+
+    @Override
+    public Map<String, Object> confirmFact(String code, String factId, String basis) {
+        String key = MemoryRules.code(code);
+        String id = MemoryRules.text(factId, "fact_id", true);
+        if (!MemoryRules.FACT_ID.matcher(id).matches()) {
+            throw new MemoryException("事实编号不合法");
+        }
+        String basisText = basis == null ? "" : basis.strip();
+        if (!basisText.isEmpty() && !RecordTrust.structuredSource(basisText)) {
+            throw new MemoryException("独立核验来源必须是结构化数据的 source id，不能是网页、新闻或公告");
+        }
+        Map<String, Object> record =
+                tx.execute(
+                        state -> {
+                            if (!exists("company_memory", "code", key)) {
+                                throw new MemoryException("尚未建档");
+                            }
+                            List<Map<String, Object>> found =
+                                    rows(
+                                            "SELECT * FROM memory_fact WHERE code = ? AND fact_id = ?",
+                                            ResearchMemoryStore::factRow,
+                                            key,
+                                            id);
+                            if (found.isEmpty()) {
+                                throw new MemoryException("记录不存在：" + id);
+                            }
+                            String locator = String.valueOf(found.get(0).getOrDefault("source_locator", ""));
+                            if ("null".equals(locator)) {
+                                locator = "";
+                            }
+                            if (!basisText.isEmpty()) {
+                                String note = "独立核验:" + basisText;
+                                if (locator.isEmpty()) {
+                                    locator = note;
+                                } else if (!locator.contains(note)) {
+                                    locator = locator + "；" + note;
+                                }
+                            }
+                            String now = now();
+                            jdbc.update(
+                                    "UPDATE memory_fact SET verification_status = ?, source_locator = ?, updated_at = ? "
+                                            + "WHERE code = ? AND fact_id = ?",
+                                    "已核验",
+                                    locator,
+                                    now,
+                                    key,
+                                    id);
+                            touchCompany(key, now, true);
+                            return fact(key, id);
+                        });
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("record", record);
         result.put("counts", counts(key));
         return result;
     }

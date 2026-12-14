@@ -1,0 +1,1 @@
+function safeHttpUrl() { return ""; }

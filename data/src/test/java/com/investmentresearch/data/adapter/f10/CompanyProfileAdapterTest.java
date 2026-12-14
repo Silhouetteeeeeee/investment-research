@@ -74,7 +74,7 @@ class CompanyProfileAdapterTest {
             CompanyProfileAdapter adapter =
                     new CompanyProfileAdapter(
                             mapper,
-                            new RestClientUpstreamClient(),
+                            RestClientUpstreamClient.allowingLoopback(),
                             server.baseUrl() + F10TestSupport.PROFILE_PATH,
                             clock,
                             transactionManager);
@@ -230,7 +230,7 @@ class CompanyProfileAdapterTest {
     private CompanyProfileAdapter adapter(Clock clock) {
         return new CompanyProfileAdapter(
                 mapper,
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + F10TestSupport.PROFILE_PATH,
                 clock,
                 transactionManager);

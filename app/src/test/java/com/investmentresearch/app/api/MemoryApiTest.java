@@ -64,6 +64,44 @@ class MemoryApiTest {
     }
 
     @Test
+    void confirm_rejects_a_web_basis_and_accepts_a_structured_one() throws Exception {
+        // 确认会刷新 updated_at。用本来就排在列表首位的公司，避免打乱其他用例的顺序。
+        JsonNode facts = get("/api/research/companies/601606?section=facts&limit=1", HttpStatus.OK);
+        String factId = facts.at("/records/0/fact_id").asText();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-token");
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+
+        ResponseEntity<String> denied =
+                rest.exchange(
+                        "/api/research/companies/601606/facts/" + factId + "/confirm",
+                        HttpMethod.POST,
+                        new HttpEntity<>("{\"basis\":\"web:injection\"}", headers),
+                        String.class);
+        assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(denied.getBody()).contains("结构化");
+
+        ResponseEntity<String> missing =
+                rest.exchange(
+                        "/api/research/companies/601606/facts/F999/confirm",
+                        HttpMethod.POST,
+                        new HttpEntity<>("{}", headers),
+                        String.class);
+        assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+        ResponseEntity<String> confirmed =
+                rest.exchange(
+                        "/api/research/companies/601606/facts/" + factId + "/confirm",
+                        HttpMethod.POST,
+                        new HttpEntity<>("{\"basis\":\"finance:601606:2026-09-30\"}", headers),
+                        String.class);
+        assertThat(confirmed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode body = json.readTree(confirmed.getBody());
+        assertThat(body.at("/record/verification_status").asText()).isEqualTo("已核验");
+        assertThat(body.at("/record/source_locator").asText()).contains("finance:601606:2026-09-30");
+    }
+
+    @Test
     void unknown_section_is_400_and_bad_code_or_missing_company_is_404() throws Exception {
         get("/api/research/companies/000858?section=unknown", HttpStatus.BAD_REQUEST);
         get("/api/research/companies/abc", HttpStatus.NOT_FOUND);

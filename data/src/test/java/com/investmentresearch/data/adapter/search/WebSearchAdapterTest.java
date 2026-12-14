@@ -57,7 +57,7 @@ class WebSearchAdapterTest {
 
     private WebSearchAdapter adapter(String baiduKey, String deepseekKey) {
         return new WebSearchAdapter(
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + "/baidu",
                 server.baseUrl() + "/deepseek",
                 baiduKey,

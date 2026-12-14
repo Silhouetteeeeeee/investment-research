@@ -201,7 +201,7 @@ class ValuationAdapterTest {
         return new ValuationSupport(
                 historyMapper,
                 valPeerMapper,
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + EastmoneyTestSupport.DATA_PATH,
                 EastmoneyTestSupport.CLOCK,
                 transactionManager);
@@ -221,7 +221,7 @@ class ValuationAdapterTest {
                 session.getMapper(
                         com.investmentresearch.data.persistence.CompanyPeerMapper.class),
                 stockMapper,
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 support(),
                 server.baseUrl() + EastmoneyTestSupport.DATA_PATH,
                 EastmoneyTestSupport.CLOCK);

@@ -34,7 +34,7 @@ class UpstreamClientTest {
     static final WireMockExtension WIREMOCK =
             WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
-    private final UpstreamClient client = new RestClientUpstreamClient();
+    private final UpstreamClient client = RestClientUpstreamClient.allowingLoopback();
 
     @Test
     void returns_body_with_requested_charset() {
@@ -187,6 +187,63 @@ class UpstreamClientTest {
                                         .withBody(compressed.toByteArray())));
 
         assertThat(client.get(WIREMOCK.baseUrl() + "/gzip", Map.of())).isEqualTo(json);
+    }
+
+    @Test
+    void rejects_hosts_outside_the_allowlist_and_non_http_schemes() {
+        assertThatThrownBy(() -> client.get("https://evil.example/phish", Map.of()))
+                .isInstanceOf(UpstreamException.class)
+                .hasMessageContaining("不允许的上游主机")
+                .hasMessageContaining("https://evil.example/phish");
+        assertThatThrownBy(() -> client.get("javascript:alert(1)", Map.of()))
+                .isInstanceOf(UpstreamException.class)
+                .hasMessageContaining("不允许的上游主机");
+        assertThatThrownBy(
+                        () ->
+                                RestClientUpstreamClient.allowingLoopback()
+                                        .get("http://user@localhost/secret", Map.of()))
+                .isInstanceOf(UpstreamException.class)
+                .hasMessageContaining("不允许的上游主机");
+        assertThatThrownBy(
+                        () -> new RestClientUpstreamClient().get(WIREMOCK.baseUrl() + "/utf8", Map.of()))
+                .isInstanceOf(UpstreamException.class)
+                .hasMessageContaining("不允许的上游主机");
+    }
+
+    @Test
+    void follows_a_redirect_only_when_the_next_host_is_allowed() {
+        WIREMOCK.stubFor(
+                get(urlPathEqualTo("/hop"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(302)
+                                        .withHeader("Location", WIREMOCK.baseUrl() + "/land")));
+        WIREMOCK.stubFor(
+                get(urlPathEqualTo("/land")).willReturn(aResponse().withStatus(200).withBody("landed")));
+        WIREMOCK.stubFor(
+                get(urlPathEqualTo("/away"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(302)
+                                        .withHeader("Location", "https://evil.example/land")));
+
+        assertThat(client.get(WIREMOCK.baseUrl() + "/hop", Map.of())).isEqualTo("landed");
+        assertThatThrownBy(() -> client.get(WIREMOCK.baseUrl() + "/away", Map.of()))
+                .isInstanceOf(UpstreamException.class)
+                .hasMessageContaining("不允许的上游主机")
+                .hasMessageContaining("https://evil.example/land");
+    }
+
+    @Test
+    void rejects_a_body_larger_than_the_cap_without_retrying() {
+        byte[] huge = new byte[RestClientUpstreamClient.MAX_BODY_BYTES + 1];
+        WIREMOCK.stubFor(
+                get(urlPathEqualTo("/huge")).willReturn(aResponse().withStatus(200).withBody(huge)));
+
+        assertThatThrownBy(() -> client.get(WIREMOCK.baseUrl() + "/huge", Map.of()))
+                .isInstanceOf(UpstreamException.class)
+                .hasMessageContaining("响应超过上限");
+        WIREMOCK.verify(1, getRequestedFor(urlPathEqualTo("/huge")));
     }
 
     private static String stackTrace(Throwable error) {

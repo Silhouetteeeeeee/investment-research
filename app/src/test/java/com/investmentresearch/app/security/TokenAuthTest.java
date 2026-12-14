@@ -93,6 +93,7 @@ class TokenAuthTest {
         mvc.perform(get("/index.html")).andExpect(status().isOk());
         mvc.perform(get("/styles.css")).andExpect(status().isOk());
         mvc.perform(get("/app.js")).andExpect(status().isOk());
+        mvc.perform(get("/safe-url.js")).andExpect(status().isOk());
         mvc.perform(get("/boot.js")).andExpect(status().isOk());
         mvc.perform(get("/assets/x.js")).andExpect(status().isOk());
     }

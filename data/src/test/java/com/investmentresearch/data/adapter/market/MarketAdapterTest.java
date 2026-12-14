@@ -251,7 +251,7 @@ class MarketAdapterTest {
                                             .withHeader("Content-Type", "application/json; charset=UTF-8")
                                             .withBody(body("cls-news"))));
         }
-        client = new UrlRewritingClient(new RestClientUpstreamClient(), server.baseUrl());
+        client = new UrlRewritingClient(RestClientUpstreamClient.allowingLoopback(), server.baseUrl());
     }
 
     private static List<Path> fixtures() throws IOException {
