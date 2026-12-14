@@ -21,14 +21,23 @@ app:
   # 静态访问令牌；未设置时启动失败（ApiTokenProperties 校验）
   api-token: ${APP_API_TOKEN:}
   trading:
-    # 非交易日不会运行；这里只是总开关
-    enabled: ${APP_TRADING_ENABLED:true}
+    # 模拟盘会调用模型。默认关闭，APP_TRADING_ENABLED=true 才跑。
+    enabled: ${APP_TRADING_ENABLED:false}
     poll-seconds: 10
   sources:
     # 逗号分隔的注册表 id，见 docs/DATA_SOURCES.md。命中后该上游不再发请求。
     disabled: ${APP_SOURCES_DISABLED:}
     # 同一主机两次请求的最小间隔。注册表里写了更大间隔的源会再抬高。
     min-interval-ms: ${APP_SOURCES_MIN_INTERVAL_MS:300}
+  quota:
+    # 0 或负数表示这一项不限制。计数在进程内，上海时区每日 0 点重置，重启也清零。
+    max-question-chars: ${APP_QUOTA_MAX_QUESTION_CHARS:4000}
+    per-caller-inflight: ${APP_QUOTA_PER_CALLER_INFLIGHT:1}
+    per-caller-per-minute: ${APP_QUOTA_PER_CALLER_PER_MINUTE:6}
+    per-caller-per-day: ${APP_QUOTA_PER_CALLER_PER_DAY:40}
+    global-inflight: ${APP_QUOTA_GLOBAL_INFLIGHT:4}
+    daily-model-tokens: ${APP_QUOTA_DAILY_MODEL_TOKENS:1500000}
+    daily-web-searches: ${APP_QUOTA_DAILY_WEB_SEARCHES:80}
 
 server:
   # SIGTERM 后停止接收新请求并等待进行中的请求（含 SSE）结束

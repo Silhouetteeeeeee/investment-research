@@ -23,4 +23,7 @@ public interface MessageMapper {
 
     @Delete("DELETE FROM message WHERE conversation_id = #{conversationId}")
     int deleteByConversation(@Param("conversationId") long conversationId);
+
+    @Delete("DELETE FROM message WHERE conversation_id = #{conversationId} AND seq = #{seq}")
+    int deleteBySeq(@Param("conversationId") long conversationId, @Param("seq") int seq);
 }

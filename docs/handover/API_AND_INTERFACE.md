@@ -55,7 +55,9 @@
 - `conversation_id` 可省略/null/0，表示新会话。
 - `question` 为空白 → 400 `{"error":"empty question"}`（普通 JSON，不是 SSE）。
 - 响应头：`Cache-Control: no-cache`、`X-Accel-Buffering: no`（禁止 Nginx 缓冲）。
-- 超时：`SseEmitter` 10 分钟（`AskController.TIMEOUT_MS`）。超时会中断工作线程（`FutureTask.cancel(true)`，Reactor `blockLast` 随即取消上游订阅），再结束 emitter；已拿到的部分不落库，会话里会留一条 `error` 消息。
+- 超时：`SseEmitter` 10 分钟（`AskController.TIMEOUT_MS`）。超时会中断工作线程（`FutureTask.cancel(true)`，Reactor `blockLast` 随即取消上游订阅），再结束 emitter；已拿到的部分不落库，会话里会留一条 `error` 消息。超时不是断线，不会撤回用户消息。
+- 限额：进引擎前就会拒绝过长问题、调用方并发/每分钟/每天、全局并发，以及已经用完的当日模型额度。拒绝是一条 SSE `error`（不是 HTTP 错误），`text` 为给用户看的句子，不建会话。调用方键是当前认证 principal 的名字。
+- 预算：模型 token 与联网搜索按上海自然日计全局账。额度在一轮模型调用中被打穿时，下一轮不再打模型；搜索额度用尽时工具不打上游，并停掉这次研究。这两种都落成 `error` 消息，文案不带「研究失败：」前缀。
 - 线程：实际工作跑在 `askExecutor`（虚拟线程池，`ApiConfig`）。
 - 未配置 `DEEPSEEK_API_KEY` 时，引擎是 `UnavailableEngine`，直接推一条 `{"type":"error","code":"assistant_unavailable","text":"助手不可用"}`，不建会话。缺密钥的原因只写日志。
 
@@ -139,7 +141,7 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
 - 交易阶段回答（`/api/trading/phases/{id}` 的 `answer`，以及阶段流结束前补上的 `text` 增量）以 `PublicNotice.SIMULATED_TRADING` 结尾：「模拟盘的历史结果不代表未来收益。模拟成交未计入滑点，费用也不完整。以上内容不构成证券投资咨询或任何实盘操作建议。」
 - 落库版本额外带 `raw`（工具消息原文），SSE 不下发。`raw` 仍是模型原文，不含服务端追加的声明。
 
-客户端断连：`AskService` 的 `Sink` 吞掉 `send/complete` 异常，回答照常生成并落库，只是不再推送（`AskServiceTest.sink_that_throws_on_send_still_persists_answer`）。
+客户端断连：`SseWriter` 记下 `clientGone`，`AskController` 在容器 `onError`/`onCompletion` 上中断工作线程，`AgentEngine` 取消模型订阅并把会话目录还原成提问前。还没写上回复的用户消息会被撤回；这次新建、里面已经没有消息的会话连同 Agent 会话一起删掉。已经落库的回复保留（`AskServiceTest.client_disconnect_mid_run_drops_the_unpaired_user_message`）。
 
 ## 3. 工具契约
 

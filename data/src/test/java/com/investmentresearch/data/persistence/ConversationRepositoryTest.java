@@ -144,6 +144,22 @@ class ConversationRepositoryTest {
     }
 
     @Test
+    void delete_message_removes_only_that_seq() {
+        long id = repository.create("标题", "600519", "贵州茅台");
+        int user = repository.append(id, "user", Map.of("content", "这一问会撤"));
+        repository.append(id, "assistant", Map.of("content", "留下"));
+
+        repository.deleteMessage(id, user);
+
+        assertThat(repository.messages(id))
+                .extracting(StoredMessage::role)
+                .containsExactly("assistant");
+        assertThat(repository.find(id).orElseThrow().messageCount()).isEqualTo(1);
+        repository.deleteMessage(id, 99);
+        assertThat(repository.messages(id)).hasSize(1);
+    }
+
+    @Test
     void delete_removes_messages_too() {
         long id = repository.create("标题", "600519", "贵州茅台");
         repository.append(id, "user", Map.of("content", "你好"));

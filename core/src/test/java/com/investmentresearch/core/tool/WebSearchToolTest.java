@@ -6,6 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.port.SearchPort;
+import com.investmentresearch.core.quota.QuotaLimits;
+import com.investmentresearch.core.quota.UsageGovernor;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -66,5 +71,22 @@ class WebSearchToolTest {
         tool.execute(Map.of("query", "c", "count", "3"), null);
 
         assertEquals(List.of(10, 1, 3), port.counts);
+    }
+
+    @Test
+    void exhausted_search_budget_does_not_call_the_port() {
+        UsageGovernor governor =
+                new UsageGovernor(
+                        new QuotaLimits(0, 0, 0, 0, 0, 0, 1),
+                        Clock.fixed(Instant.parse("2026-12-01T02:00:00Z"), ZoneOffset.UTC));
+        assertTrue(governor.tryConsumeWebSearch());
+        RecordingPort port = new RecordingPort();
+        WebSearchTool tool = new WebSearchTool(port, SCHEMAS, governor);
+
+        ToolResult result = tool.execute(Map.of("query", "贵州茅台"), null);
+
+        assertFalse(result.ok());
+        assertEquals(UsageGovernor.WEB_SEARCH_BUDGET, result.error());
+        assertTrue(port.queries.isEmpty());
     }
 }

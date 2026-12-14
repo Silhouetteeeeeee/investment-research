@@ -155,6 +155,11 @@ class ContextMeterTest {
         }
 
         @Override
+        public void deleteMessage(long conversationId, int seq) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void updateUsage(long conversationId, Map<String, Object> usage) {
             throw new UnsupportedOperationException();
         }
