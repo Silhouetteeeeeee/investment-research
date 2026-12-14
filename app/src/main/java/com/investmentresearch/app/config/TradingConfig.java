@@ -7,6 +7,7 @@ import com.investmentresearch.core.port.CompanyDirectory;
 import com.investmentresearch.core.port.QuotePort;
 import com.investmentresearch.core.port.SingleInstanceLock;
 import com.investmentresearch.core.port.TradingRepository;
+import com.investmentresearch.core.quota.UsageGovernor;
 import com.investmentresearch.core.tool.GetTradingStateTool;
 import com.investmentresearch.core.tool.SaveTradePlanTool;
 import com.investmentresearch.core.tool.SaveTradingExperienceTool;
@@ -129,12 +130,14 @@ public class TradingConfig {
      */
     @Bean(defaultCandidate = false)
     public AssistantEngine tradingEngine(
-            @Qualifier("tradingToolRegistry") ToolRegistry tools, Environment environment) {
+            @Qualifier("tradingToolRegistry") ToolRegistry tools,
+            UsageGovernor governor,
+            Environment environment) {
         String apiKey = environment.getProperty("DEEPSEEK_API_KEY");
         if (apiKey == null || apiKey.isBlank()) {
             return new AssistantConfig.UnavailableEngine(MISSING_KEY);
         }
-        return AgentFactory.create(tools, tradingProperties(environment), apiKey);
+        return AgentFactory.create(tools, tradingProperties(environment), apiKey, governor);
     }
 
     @Bean

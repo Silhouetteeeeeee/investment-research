@@ -18,6 +18,9 @@ public interface ConversationRepository {
 
     int append(long conversationId, String role, Map<String, Object> payload);
 
+    /** 撤回一条尚未配上回复的消息。seq 不存在时什么都不做。 */
+    void deleteMessage(long conversationId, int seq);
+
     void updateUsage(long conversationId, Map<String, Object> usage);
 
     void delete(long id);

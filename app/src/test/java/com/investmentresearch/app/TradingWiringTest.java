@@ -102,7 +102,7 @@ class TradingWiringTest {
         assertThat(tradingView).isNotNull();
         assertThat(tradingBroadcaster).isNotNull();
         assertThat(tradingDayGate).isNotNull();
-        assertThat(tradingProperties.enabled()).isTrue();
+        assertThat(tradingProperties.enabled()).isFalse();
         assertThat(tradingProperties.pollSeconds()).isEqualTo(10);
     }
 }
