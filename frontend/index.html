@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>投资助手</title>
 <!-- 改样式或脚本后把 v 加一，避免浏览器继续用旧缓存 -->
-<link rel="stylesheet" href="/styles.css?v=20261201a" />
+<link rel="stylesheet" href="/styles.css?v=20261214a" />
 </head>
 <body>
 <div class="boot" id="boot" role="dialog" aria-label="启动动画">
@@ -14,10 +14,12 @@
   <div class="boot-ui">
     <div class="boot-title">Investment Research</div>
     <div class="boot-bar"><div class="boot-fill" id="boot-fill"></div></div>
-    <div class="boot-hint" id="boot-hint">正在准备界面…</div>
+    <div class="boot-hint" id="boot-hint">按 Esc 或点左下角跳过</div>
   </div>
+  <button class="boot-dismiss" id="boot-dismiss" type="button">跳过</button>
   <button class="boot-sound" id="boot-sound" type="button" title="点一下打开声音" aria-label="打开影片声音">🔇</button>
 </div>
+<script src="/boot.js?v=20261214a"></script>
 <div id="app" v-cloak>
 <div
   class="app"
@@ -951,8 +953,7 @@
 <script src="/assets/vue.global.prod.js"></script>
 <script src="/assets/marked.umd.js"></script>
 <script src="/assets/purify.min.js"></script>
-<script src="/boot.js?v=20261029c"></script>
 <script src="/safe-url.js?v=20261201a"></script>
-<script src="/app.js?v=20261201a"></script>
+<script src="/app.js?v=20261214a"></script>
 </body>
 </html>
