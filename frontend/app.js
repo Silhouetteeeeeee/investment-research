@@ -12,6 +12,15 @@ const MAX_SOURCE_ROWS = 6;
 const MIN_RATIO = 22;
 const MAX_RATIO = 78;
 const TOKEN_KEY = "ir_token";
+// 与服务端 PublicNotice.RESEARCH 同一句。复制导出时再补一次，旧会话正文里没有这句也能带上。
+const RESEARCH_DISCLAIMER =
+  "以上内容仅为公开信息的整理与情景说明，不构成证券投资咨询，也不构成任何买卖、仓位或目标价建议。市场有风险，决策请独立判断。";
+
+function withDisclaimer(text) {
+  const body = String(text || "").replace(/\s+$/u, "");
+  if (body.endsWith(RESEARCH_DISCLAIMER)) return body;
+  return body ? `${body}\n\n${RESEARCH_DISCLAIMER}` : RESEARCH_DISCLAIMER;
+}
 
 // 访问令牌只存在浏览器本地，随请求头发送；401 时问一次并重试一次，不再循环
 function askToken() {
@@ -774,7 +783,7 @@ const ChatPane = {
       const body = messageEl.querySelector(".body");
       const rows = [...messageEl.querySelectorAll(".source-row, .src-note")].map((row) => row.innerText.trim());
       const parts = [];
-      if (body) parts.push(body.innerText.trim());
+      parts.push(withDisclaimer(body ? body.innerText.trim() : ""));
       if (rows.length) parts.push(`来源：\n${rows.join("\n")}`);
       try {
         await navigator.clipboard.writeText(parts.join("\n\n"));

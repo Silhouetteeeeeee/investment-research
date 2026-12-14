@@ -23,6 +23,7 @@ import com.investmentresearch.core.domain.TraceStep;
 import com.investmentresearch.core.port.CompanyDirectory;
 import com.investmentresearch.core.port.ConversationRepository;
 import com.investmentresearch.core.port.RunStore;
+import com.investmentresearch.core.compliance.PublicNotice;
 import com.investmentresearch.core.run.RunRecord;
 import com.investmentresearch.core.run.RunSummary;
 import com.investmentresearch.core.service.AskService;
@@ -96,7 +97,7 @@ class AskControllerTest {
         String body = perform("东鹏饮料的营收怎么样");
 
         List<JsonNode> events = frames(body);
-        assertThat(types(events)).containsExactly("state", "meter", "text", "meter", "done");
+        assertThat(types(events)).containsExactly("state", "meter", "text", "meter", "text", "done");
         assertThat(body).contains("东鹏饮料营收稳健。").doesNotContain("\\u");
 
         JsonNode state = events.get(0);
@@ -108,7 +109,10 @@ class AskControllerTest {
         assertThat(fieldNames(message))
                 .containsExactly("role", "text", "sources", "trace", "issues", "run");
         assertThat(message.get("role").asText()).isEqualTo("assistant");
-        assertThat(message.get("text").asText()).isEqualTo("东鹏饮料 2025 年营收稳健。");
+        assertThat(message.get("text").asText())
+                .isEqualTo(PublicNotice.append("东鹏饮料 2025 年营收稳健。", PublicNotice.RESEARCH));
+        assertThat(events.get(events.size() - 2).get("delta").asText())
+                .isEqualTo("\n\n" + PublicNotice.RESEARCH);
         assertThat(message.get("sources")).hasSize(1);
         assertThat(message.get("trace")).hasSize(1);
         // Python slices [:2] before dropping empties, so only the first non-empty issue survives.

@@ -95,7 +95,7 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
 | `phase` | `status`（started/finished）、`phase`、`date`、`record` | 阶段开始/结束 |
 | `monitor` | `checked_at`、`quotes`、`executed`、`error` | 每次盘中轮询 |
 | `tool` | `name`、`company`、`ok`、`cached`、`duration_ms` | 交易 Agent 调工具 |
-| `thinking` / `text` | `delta` | 阶段内的流式输出 |
+| `thinking` / `text` | `delta` | 阶段内的流式输出。阶段模型返回后，若正文还没以模拟盘声明结尾，会再补一条 `text` |
 | `heartbeat` | — | 订阅时与每 20 秒 |
 
 ## 2. SSE 协议
@@ -107,7 +107,7 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
 | `warning` | `text` | 没识别出公司；只此一条，连接随后结束 |
 | `state` | `conversation_id`、`code`、`name`、`notice` | 路由完成后；`notice` 仅在切换公司/大盘时非空：「已切换到 X（code），开始新对话。」 |
 | `meter` | `usage` | 初始一次；流式文本每 ≥400ms 一次；`discard`/`tool` 后各一次 |
-| `text` | `delta` | 模型流式输出片段 |
+| `text` | `delta` | 模型流式输出片段。成功结束前，若已流出的正文还没以固定声明结尾，会再推一条声明增量（模型没流出正文时，这条增量是「最终正文 + 声明」） |
 | `discard` | — | 模型开始调工具时，丢弃本轮已流出的草稿文本 |
 | `tool` | `name`、`company`、`ok`、`cached`、`duration_ms` | 每次工具执行结束 |
 | `done` | `conversation_id`、`title`、`message`、`usage` | 成功收尾 |
@@ -132,7 +132,10 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
 - `sources[i]`：`id`、`label`、`detail`、`as_of`、`fetched_at`、`url`。
 - `trace[i]`：`round`、`name`、`arguments`、`ok`、`company`、`as_of`、`error`、`sources`、`cached`、`duration_ms`。
 - `issues` 只放前 2 条且跳过空串（Python `[:2]` 后过滤）。
-- 落库版本额外带 `raw`（工具消息原文），SSE 不下发。
+- `text` 一定以固定声明结尾，不依赖模型是否自己写过免责声明。声明全文是 `PublicNotice.RESEARCH`：「以上内容仅为公开信息的整理与情景说明，不构成证券投资咨询，也不构成任何买卖、仓位或目标价建议。市场有风险，决策请独立判断。」模型用了别的句子时，这句仍会再追加一次；已经以这句结尾则不重复。落库的助手消息与 `done.message.text` 相同。
+- 这是产品侧的展示约束，不是法律结论。对外发布前仍需持牌法律审核。
+- 交易阶段回答（`/api/trading/phases/{id}` 的 `answer`，以及阶段流结束前补上的 `text` 增量）以 `PublicNotice.SIMULATED_TRADING` 结尾：「模拟盘的历史结果不代表未来收益。模拟成交未计入滑点，费用也不完整。以上内容不构成证券投资咨询或任何实盘操作建议。」
+- 落库版本额外带 `raw`（工具消息原文），SSE 不下发。`raw` 仍是模型原文，不含服务端追加的声明。
 
 客户端断连：`AskService` 的 `Sink` 吞掉 `send/complete` 异常，回答照常生成并落库，只是不再推送（`AskServiceTest.sink_that_throws_on_send_still_persists_answer`）。
 

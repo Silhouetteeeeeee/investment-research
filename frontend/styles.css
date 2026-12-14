@@ -1017,7 +1017,7 @@ details.trace[open] summary::before { transform: rotate(90deg); }
   margin: 0 auto;
   padding: 0 22px;
 }
-.pane.single .composer, .pane.single .composer-hint { padding-left: 28px; padding-right: 28px; }
+.pane.single .composer, .pane.single .composer-hint, .pane.single .disclaimer { padding-left: 28px; padding-right: 28px; }
 .input-wrap { flex: 1 1 auto; min-width: 0; }
 .composer-input {
   display: block;
@@ -1073,6 +1073,14 @@ details.trace[open] summary::before { transform: rotate(90deg); }
   font-weight: 700;
   color: var(--color, #5b8cff);
   font-variant-numeric: tabular-nums;
+}
+.disclaimer {
+  max-width: var(--col);
+  margin: 0 auto 8px;
+  padding: 0 24px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--dim);
 }
 .composer-hint {
   display: flex;
@@ -1518,7 +1526,7 @@ details.trace[open] summary::before { transform: rotate(90deg); }
     width: min(var(--source-w, 400px), 92vw);
     box-shadow: -22px 0 48px rgba(0, 0, 0, 0.5);
   }
-  .pane-head, .col, .composer, .composer-hint { padding-left: 16px; padding-right: 16px; }
+  .pane-head, .col, .composer, .composer-hint, .disclaimer { padding-left: 16px; padding-right: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
@@ -1588,6 +1596,18 @@ details.trace[open] summary::before { transform: rotate(90deg); }
 }
 
 /* 交易页：模拟盘状态、计划、阶段过程与成交 */
+.trading-disclaimer {
+  flex: 0 0 auto;
+  margin: 12px 20px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(229, 192, 123, 0.35);
+  border-radius: 8px;
+  background: rgba(229, 192, 123, 0.06);
+  color: #e5c07b;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.trading-disclaimer p + p { margin-top: 6px; }
 .trading-body { flex: 1 1 auto; min-height: 0; padding: 14px 20px 40px; overflow-y: auto; }
 .trading-empty { margin: 20px; }
 .trading-date {

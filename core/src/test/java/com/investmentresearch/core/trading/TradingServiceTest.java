@@ -7,6 +7,7 @@ import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.EngineFailure;
 import com.investmentresearch.core.agent.StreamListener;
 import com.investmentresearch.core.agent.ToolEvent;
+import com.investmentresearch.core.compliance.PublicNotice;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.TraceStep;
 import com.investmentresearch.core.domain.trade.EquitySnapshot;
@@ -95,8 +96,40 @@ class TradingServiceTest {
         assertThat(phase.status()).isEqualTo("OK");
         assertThat(phase.runId()).isEqualTo("run-1");
         assertThat(phase.payloadJson())
-                .contains("\"answer\":\"计划已写入\"")
+                .contains("计划已写入")
+                .contains(PublicNotice.SIMULATED_TRADING)
                 .contains("\"thinking\":\"先想\"");
+    }
+
+    @Test
+    void phase_answer_stream_and_payload_end_with_the_simulated_trading_notice() {
+        List<String> deltas = new ArrayList<>();
+        StreamListener capturing =
+                new StreamListener() {
+                    @Override
+                    public void text(String delta) {
+                        deltas.add(delta);
+                    }
+
+                    @Override
+                    public void discard() {}
+
+                    @Override
+                    public void tool(ToolEvent event) {}
+                };
+        engine.behavior =
+                question -> {
+                    context.stage(new PlanDraft("空计划", List.of()));
+                    return answer("计划已写入", "run-notice");
+                };
+
+        service.runPhase(DATE, TradingPhase.PRE_MARKET, capturing);
+
+        String expected = PublicNotice.append("计划已写入", PublicNotice.SIMULATED_TRADING);
+        assertThat(deltas).containsExactly(expected);
+        assertThat(repo.phase(DATE, TradingPhase.PRE_MARKET).payloadJson())
+                .contains("计划已写入")
+                .contains(PublicNotice.SIMULATED_TRADING);
     }
 
     @Test

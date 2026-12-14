@@ -14,6 +14,7 @@ import com.investmentresearch.core.agent.AgentProperties;
 import com.investmentresearch.core.agent.AskResult;
 import com.investmentresearch.core.agent.AssistantEngine;
 import com.investmentresearch.core.agent.ScriptedModel;
+import com.investmentresearch.core.compliance.PublicNotice;
 import com.investmentresearch.core.agent.StreamListener;
 import com.investmentresearch.core.domain.Source;
 import com.investmentresearch.core.domain.ToolResult;
@@ -231,7 +232,8 @@ class AskFlowTest {
             assertThat(detail.get("code").asText()).isEqualTo("605499");
             assertThat(detail.get("messages")).hasSize(2);
             assertThat(detail.get("messages").get(0).get("text").asText()).isEqualTo(QUESTION);
-            assertThat(detail.get("messages").get(1).get("text").asText()).isEqualTo(ANSWER);
+            assertThat(detail.get("messages").get(1).get("text").asText())
+                    .isEqualTo(PublicNotice.append(ANSWER, PublicNotice.RESEARCH));
             assertThat(sourceIds(detail.get("messages").get(1).get("sources")))
                     .contains(PROFILE_SOURCE, FINANCE_SOURCE, SEGMENTS_SOURCE);
         }

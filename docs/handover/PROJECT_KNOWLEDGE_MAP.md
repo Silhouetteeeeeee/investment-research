@@ -87,7 +87,7 @@ TokenAuthFilter.doFilterInternal                     app/security/TokenAuthFilte
 
 | Prompt | 位置 | 装配方式 |
 | --- | --- | --- |
-| 系统提示词 | `core/src/main/resources/prompts/system.md`（35 行） | `AgentEngine.SYSTEM_PROMPT = loadSystemPrompt()`，传给 `HarnessAgent` 的 `sysPrompt` |
+| 系统提示词 | `core/src/main/resources/prompts/system.md` | `AgentEngine.SYSTEM_PROMPT = loadSystemPrompt()`，传给 `HarnessAgent` 的 `sysPrompt`。公开边界禁止买卖、仓位和目标价；回答末尾的声明由 `PublicNotice` 在 `AskService` 追加，不依赖模型 |
 | 追加的运行时提示 | `AgentEngine.CompanyPromptMiddleware`（order=100） | 每次模型调用前追加「当前默认公司：…」与「本轮工具调用最多 N 轮…」 |
 | skill 正文 | `skills/<name>/SKILL.md`（15 个） | `FileSystemSkillRepository` 扫描；模型通过 `load_skill_through_path` 取用 |
 | 工具描述 | `core/src/main/resources/tool-schemas.json` | 生成物；`ToolSchemas.loadDefault()` 读取，注册表 `schema()` 返回 |
