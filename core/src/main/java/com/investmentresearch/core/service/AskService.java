@@ -22,8 +22,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,12 +41,7 @@ public final class AskService {
     private final ContextMeter meter;
     private final RunStore runStore;
     private final Clock clock;
-    /**
-     * 同一个会话不能并行跑两轮。引擎是进程里共享的一个 HarnessAgent，会话状态、引用注册表文件和消息
-     * seq 都按会话写；交错会把后一次提问插进前一次的上下文里。锁按会话留着不删：删的瞬间另一个线程可能
-     * 刚拿到同一把锁的引用，再放进新锁就会又并行。
-     */
-    private final ConcurrentHashMap<Long, ReentrantLock> conversationLocks = new ConcurrentHashMap<>();
+    private final ConversationLocks conversationLocks = new ConversationLocks();
     private final UsageGovernor governor;
 
     public AskService(
@@ -156,23 +149,22 @@ public final class AskService {
             turn.created = true;
         }
         long cid = current;
-        ReentrantLock lock = conversationLocks.computeIfAbsent(cid, id -> new ReentrantLock(true));
+        ConversationLocks.Guard guard;
         try {
-            lock.lockInterruptibly();
+            guard = conversationLocks.acquire(cid);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             LOG.warn("同一会话已有提问在进行，本次等待被中断：conversation={}", cid);
             out.complete();
             return;
         }
-        try {
+        try (guard) {
             turn.cid = cid;
             askLocked(out, route, notice, question, call, turn);
         } catch (ClientDisconnected cancelled) {
             Thread.interrupted();
             rollback(turn);
-        } finally {
-            lock.unlock();
+
         }
     }
 
