@@ -1,5 +1,27 @@
 const { createApp } = Vue;
 
+// 浏览器拒绝存储或空间已满时，仅在本页保留未能写入的设置。正常读写仍与其他标签页共享。
+const pageStorage = (() => {
+  const pending = new Map();
+  function write(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+      pending.delete(key);
+    } catch {
+      pending.set(key, value);
+    }
+  }
+  return {
+    getItem(key) {
+      if (pending.has(key)) return pending.get(key);
+      try { return localStorage.getItem(key); } catch { return null; }
+    },
+    setItem(key, value) { write(key, String(value)); },
+    removeItem(key) { write(key, null); },
+  };
+})();
+
 const WELCOME_EXAMPLES = [
   "紫金矿业靠什么赚钱？",
   "东鹏饮料毛利率为什么下滑？",
@@ -28,18 +50,18 @@ function askToken() {
   if (!entered) return null;
   const token = entered.trim();
   if (!token) return null;
-  localStorage.setItem(TOKEN_KEY, token);
+  pageStorage.setItem(TOKEN_KEY, token);
   return token;
 }
 
 async function apiFetch(url, options = {}) {
   const opts = { ...options, headers: { ...(options.headers || {}) } };
-  const sent = localStorage.getItem(TOKEN_KEY);
+  const sent = pageStorage.getItem(TOKEN_KEY);
   if (sent) opts.headers.Authorization = `Bearer ${sent}`;
   let response = await fetch(url, opts);
   if (response.status === 401) {
     // 并行请求会同时 401；先看别的请求是否已经问到并保存了新的令牌，避免连续弹两次
-    const stored = localStorage.getItem(TOKEN_KEY);
+    const stored = pageStorage.getItem(TOKEN_KEY);
     const fresh = stored && stored !== sent ? stored : askToken();
     if (fresh) {
       opts.headers.Authorization = `Bearer ${fresh}`;
@@ -1789,7 +1811,7 @@ const app = createApp({
       const controller = new AbortController();
       this.tradingStream = controller;
       const headers = {};
-      const token = localStorage.getItem(TOKEN_KEY);
+      const token = pageStorage.getItem(TOKEN_KEY);
       if (token) headers.Authorization = `Bearer ${token}`;
       try {
         const response = await fetch("/api/trading/stream", { headers, signal: controller.signal });
@@ -2035,7 +2057,7 @@ const app = createApp({
     closeSplit() {
       this.splitOpen = false;
       this.rightCid = null;
-      localStorage.removeItem(SPLIT_KEY);
+      pageStorage.removeItem(SPLIT_KEY);
     },
     newChat() {
       const pane = this.$refs.leftPane;
@@ -2106,7 +2128,7 @@ const app = createApp({
         window.removeEventListener("mousemove", move);
         window.removeEventListener("mouseup", up);
         try {
-          localStorage.setItem("sideWidth", String(Math.round(this.sideWidth)));
+          pageStorage.setItem("sideWidth", String(Math.round(this.sideWidth)));
         } catch (error) { /* 存不下来也不影响使用 */ }
       };
       this.sideResizing = true;
@@ -2131,7 +2153,7 @@ const app = createApp({
         window.removeEventListener("mousemove", move);
         window.removeEventListener("mouseup", up);
         try {
-          localStorage.setItem("klineWidth", String(Math.round(this.klineWidth)));
+          pageStorage.setItem("klineWidth", String(Math.round(this.klineWidth)));
         } catch (error) { /* 存不下来也不影响使用 */ }
       };
       this.klineResizing = true;
@@ -2152,7 +2174,7 @@ const app = createApp({
         window.removeEventListener("mousemove", move);
         window.removeEventListener("mouseup", up);
         try {
-          localStorage.setItem("sourceWidth", String(Math.round(this.sourceWidth)));
+          pageStorage.setItem("sourceWidth", String(Math.round(this.sourceWidth)));
         } catch (error) { /* 存不下来也不影响使用 */ }
       };
       this.sourceResizing = true;
@@ -2259,7 +2281,7 @@ const app = createApp({
         this.resizing = false;
         document.body.style.userSelect = "";
         document.body.style.cursor = "";
-        localStorage.setItem(RATIO_KEY, String(this.splitRatio));
+        pageStorage.setItem(RATIO_KEY, String(this.splitRatio));
       };
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
@@ -2323,30 +2345,30 @@ const app = createApp({
     },
     onLeftState(state) {
       this.leftCid = state.id;
-      if (state.id) localStorage.setItem(STORAGE_KEY, String(state.id));
-      else localStorage.removeItem(STORAGE_KEY);
+      if (state.id) pageStorage.setItem(STORAGE_KEY, String(state.id));
+      else pageStorage.removeItem(STORAGE_KEY);
       document.title = state.name ? `投资助手 · ${state.name}` : "投资助手";
       this.showKline(state);
     },
     onRightState(state) {
       this.rightCid = state.id;
-      if (state.id) localStorage.setItem(SPLIT_KEY, String(state.id));
-      else localStorage.removeItem(SPLIT_KEY);
+      if (state.id) pageStorage.setItem(SPLIT_KEY, String(state.id));
+      else pageStorage.removeItem(SPLIT_KEY);
     },
   },
   created() {
     this.sourceMsg = null;
     this.sourceIndex = -1;
     this.klineSeq = 0;
-    const savedWidth = Number(localStorage.getItem("sourceWidth"));
+    const savedWidth = Number(pageStorage.getItem("sourceWidth"));
     if (Number.isFinite(savedWidth) && savedWidth >= 300) {
       this.sourceWidth = Math.min(savedWidth, this.sourceWidthLimit());
     }
-    const savedSide = Number(localStorage.getItem("sideWidth"));
+    const savedSide = Number(pageStorage.getItem("sideWidth"));
     if (Number.isFinite(savedSide) && savedSide >= 220) {
       this.sideWidth = Math.min(savedSide, this.sideWidthLimit());
     }
-    const savedKline = Number(localStorage.getItem("klineWidth"));
+    const savedKline = Number(pageStorage.getItem("klineWidth"));
     if (Number.isFinite(savedKline) && savedKline >= 280) {
       this.klineWidth = Math.min(savedKline, this.klineWidthLimit());
     }
@@ -2359,12 +2381,12 @@ const app = createApp({
     window.removeEventListener("keydown", this.onEscape);
   },
   async mounted() {
-    this.splitRatio = Number(localStorage.getItem(RATIO_KEY)) || 52;
+    this.splitRatio = Number(pageStorage.getItem(RATIO_KEY)) || 52;
     await this.loadSourceCatalog();
     await this.refresh();
-    const left = Number(localStorage.getItem(STORAGE_KEY));
+    const left = Number(pageStorage.getItem(STORAGE_KEY));
     if (left) this.$refs.leftPane.open(left);
-    const right = Number(localStorage.getItem(SPLIT_KEY));
+    const right = Number(pageStorage.getItem(SPLIT_KEY));
     if (right) this.openInRight(right);
     // 启动动画等这个信号；页面没有动画时它只是一个空事件
     window.dispatchEvent(new Event("app-ready"));

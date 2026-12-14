@@ -1827,3 +1827,23 @@ details.trace[open] summary::before { transform: rotate(90deg); }
 .trading-cite-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 12.5px; }
 .trading-cite-head .icon-btn { margin-left: auto; }
 .trading-cite-meta { margin-top: 8px; color: var(--dim-2); font-size: 11px; }
+
+.boot-dismiss {
+  position: absolute;
+  left: 22px;
+  bottom: 22px;
+  z-index: 2;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(159, 196, 230, 0.38);
+  border-radius: 999px;
+  background: rgba(12, 26, 42, 0.62);
+  color: #cfe4f6;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+.boot-dismiss:hover { background: rgba(20, 44, 70, 0.78); }
+.boot-leaving .boot-dismiss { opacity: 0; pointer-events: none; }
+.boot-dismiss:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
