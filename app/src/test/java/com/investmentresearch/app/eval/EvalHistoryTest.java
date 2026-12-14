@@ -34,9 +34,9 @@ class EvalHistoryTest {
         assertThat(delta.get("regressions")).isEqualTo(List.of("q02"));
         assertThat(delta.get("improvements")).isEqualTo(List.of("q03"));
         assertThat((List<?>) delta.get("changed")).hasSize(2);
-        assertThat(delta.get("judge_average_before")).isEqualTo(4.0);
+        assertThat(delta.get("judge_average_before")).isEqualTo(3.33);
         assertThat(delta.get("judge_average_after")).isEqualTo(3.33);
-        assertThat(delta.get("judge_average_change")).isEqualTo(-0.67);
+        assertThat(delta.get("judge_average_change")).isEqualTo(0.0);
     }
 
     @Test
@@ -66,6 +66,38 @@ class EvalHistoryTest {
 
         assertThat((List<?>) delta.get("changed")).isEmpty();
         assertThat(delta.get("judge_average_change")).isNull();
+    }
+
+    @Test
+    void partial_runs_compare_only_paired_scores_and_show_coverage() {
+        JsonNode baseline = json.valueToTree(Map.of("judge_average", 4.9, "questions", List.of(
+                question("a", true, 3.0), question("b", true, 5.0), question("c", true, null),
+                question("d", true, 5.0))));
+        Map<String, Object> delta = QuestionBankEval.compare(baseline, List.of(
+                question("c", true, 1.0), question("b", false, null), question("a", true, 4.0),
+                question("e", false, 1.0)));
+        assertThat(delta.get("matched")).isEqualTo(3);
+        assertThat(delta.get("scored_pairs")).isEqualTo(1);
+        assertThat(delta.get("baseline_only")).isEqualTo(List.of("d"));
+        assertThat(delta.get("current_only")).isEqualTo(List.of("e"));
+        assertThat(delta.get("unpaired_scores")).isEqualTo(List.of("c", "b"));
+        assertThat(delta.get("regressions")).isEqualTo(List.of("b"));
+        assertThat(delta.get("judge_average_before")).isEqualTo(3.0);
+        assertThat(delta.get("judge_average_after")).isEqualTo(4.0);
+        assertThat(delta.get("judge_average_change")).isEqualTo(1.0);
+    }
+
+    @Test
+    void disjoint_runs_do_not_suggest_a_score_change() {
+        JsonNode baseline = json.valueToTree(Map.of("judge_average", 5.0,
+                "questions", List.of(question("a", true, 5.0))));
+        Map<String, Object> delta = QuestionBankEval.compare(baseline, List.of(question("b", false, 1.0)));
+        assertThat(delta.get("matched")).isEqualTo(0);
+        assertThat(delta.get("scored_pairs")).isEqualTo(0);
+        assertThat(delta.get("judge_average_before")).isNull();
+        assertThat(delta.get("judge_average_after")).isNull();
+        assertThat(delta.get("judge_average_change")).isNull();
+        assertThat((List<?>) delta.get("regressions")).isEmpty();
     }
 
     private static Map<String, Object> question(String id, boolean passed, Double judgeTotal) {

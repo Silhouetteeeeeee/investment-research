@@ -88,6 +88,8 @@ LIVE_EVAL=1 ./mvnw -pl app -am test -Dtest=QuestionBankEval -Dsurefire.failIfNoS
 每次运行结束后自动在 `eval/results/` 里找**同一 `dataset_version`、配置不同**的上一份报告（agent / prompt / skills / tools / model 任一不同），
 结果写进本次报告的 `baseline` 和 `delta`，并在控制台打印一行。同一配置重跑只覆盖自己、不参与对比——那只是随机波动。
 
+- `delta.judge_average_before`、`judge_average_after` 和 `judge_average_change` 只比较两次都有评分的同一组题。差值先按原始分数计算，再保留两位小数。配对数 `scored_pairs` 为 0 时三项均为 null。报告顶层均分和 CI 阈值仍使用本次全部有效评分。
+- `baseline_only` 和 `current_only` 分别列出只在上次或本次运行中出现的题号。`unpaired_scores` 列出两次都执行、但只有一次取得评分的题号。
 - `delta.passed_before` / `passed_after` 只统计两边都有的题（`matched`），partial 运行（`-Deval.limit`）不会被误判成退步。
 - `regressions` / `improvements` 是通过状态翻转的题号；`changed` 列出每题前后通过状态与 Judge 总分。
 - `judge_average_change` 是两次报告 `judge_average` 的差，任一侧缺失则为 null。

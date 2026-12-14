@@ -85,7 +85,15 @@ jobs:
           delta = d.get("delta")
           if delta:
               baseline = d.get("baseline") or {}
-              print(f"- 对比 `{baseline.get('file')}`：通过 {delta.get('passed_before')}→{delta.get('passed_after')}，Judge {delta.get('judge_average_before')}→{delta.get('judge_average_after')}")
+              print(f"- 对比 `{baseline.get('file')}`，共同题 {delta.get('matched')} 道，通过 {delta.get('passed_before')}→{delta.get('passed_after')}")
+              pairs = delta.get("scored_pairs", 0)
+              if pairs:
+                  print(f"- 两次都有评分的 {pairs} 道题，Judge 均分 {delta['judge_average_before']}→{delta['judge_average_after']}")
+              else:
+                  print("- 没有两次都有评分的题，无法比较 Judge 均分")
+              for field, label in [("baseline_only", "仅上次运行"), ("current_only", "仅本次运行"), ("unpaired_scores", "只有一次评分")]:
+                  if delta.get(field):
+                      print(f"- {label}：{', '.join(delta[field])}")
               if delta.get("regressions"):
                   print(f"- ⚠️ 回归：{', '.join(delta['regressions'])}")
           failed = [q["id"] for q in d.get("questions", []) if not q.get("passed")]
