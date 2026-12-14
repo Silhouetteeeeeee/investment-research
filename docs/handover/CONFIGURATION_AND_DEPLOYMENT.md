@@ -7,7 +7,7 @@
 | 配置来源 | 文件/位置 | 说明 |
 | --- | --- | --- |
 | Spring 配置 | `app/src/main/resources/application.yml` | 主配置，所有 `spring.*` 项 |
-| 环境变量 | `APP_API_TOKEN`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR`、`APP_SKILLS_DIR`、`APP_MEMORY_IMPORT`、`OTEL_*` | 通过 `${...}` 注入 `application.yml` 或 `Environment`/`@Value` 读取 |
+| 环境变量 | `APP_API_TOKEN`、`DEEPSEEK_API_KEY`、`BAIDU_API_KEY`、`XQ_TOKEN`、`APP_DATA_DIR`、`APP_SKILLS_DIR`、`APP_MEMORY_IMPORT`、`APP_SCREEN_SYNC_ENABLED`、`OTEL_*` | 通过 `${...}` 注入 `application.yml` 或 `Environment`/`@Value` 读取 |
 | 上游地址 | `app.datacenter-url`、`app.announcement-url`、`app.finance-url`、`app.f10-profile-url`、`app.f10-segments-url`、`app.stock-list-url` | **默认值写在适配器的 `@Value("${app.xxx-url:<默认URL>}")` 里，`application.yml` 没有这几项**；可用同名环境变量/系统属性覆盖（relaxed binding） |
 | MyBatis-Plus | `application.yml` 的 `mybatis-plus.*` | 下划线转驼峰、主键 `auto` |
 | Compose | `compose.yaml` + `.env` | 容器环境变量、卷、端口 |
@@ -36,6 +36,7 @@
 | `APP_SOURCES_DISABLED` | 否 | 空 | 逗号分隔的数据源 id。命中后 `RestClientUpstreamClient` 直接抛「数据源已关闭」，不再发请求。未知或仅供展示的 id 启动失败 | `app.sources.disabled`；`DataSourcePolicy` |
 | `APP_SOURCES_MIN_INTERVAL_MS` | 否 | `300` | 同一主机两次上游请求的最小间隔。登记表里更大的值（乐咕 1000）会再抬高。`<=` 未设置时用 300；测试里直接 new 客户端的间隔是 0 | `app.sources.min-interval-ms`；`UpstreamConfig` |
 | `APP_TRADING_PHASE_TIMEOUT_MINUTES` | 否 | `15` | 单个阶段最长运行时间（分钟）；超时把阶段写成 `ERROR` | `app.trading.phase-timeout-minutes`；`TradingScheduler` |
+| `APP_SCREEN_SYNC_ENABLED` | 否 | `true` | 全市场筛选快照同步开关；`false` 时不抓行情/财务，也不做启动补跑，`screen_stocks` 仍读上一份快照 | `application.yml` → `app.screen.sync-enabled`；`data/.../sync/ScreenDataSync.java` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 否 | 空（= 不启用 tracing） | collector 根地址，代码自动补 `/v1/traces`；也可直接填完整地址 | `app/.../config/TracingConfig.java` |
 | `OTEL_SERVICE_NAME` | 否 | `investment-research` | trace 的 `service.name` 资源属性 | 同上 |
 | `OTEL_TRACES_SAMPLER_ARG` | 否 | `1` | 采样率 0..1；非法值按 1（全采样），不会拦住启动 | 同上 |
@@ -61,6 +62,7 @@ Tracing 只导出 traces（`invoke_agent` / `chat` / `execute_tool` span，来�
 | `app.quota.*` | 见上表环境变量 | 提问限额与每日模型/搜索预算。调用方键是当前 principal 名（今天是令牌的 `api-token`，账号落地后换成用户 id）。计数在进程内存里，上海时区 0 点重置，重启也清零 |
 | `app.trading.poll-seconds` | `10` | 盘中轮询间隔；`@Scheduled(fixedDelayString)` 启动时解析（可用 `APP_TRADING_POLL_SECONDS` 覆盖） |
 | `app.trading.phase-timeout-minutes` | 未写（默认 15） | `TradingProperties` 紧凑构造器兜底，可用 `APP_TRADING_PHASE_TIMEOUT_MINUTES` 覆盖 |
+| `app.screen.sync-enabled` | `${APP_SCREEN_SYNC_ENABLED:true}` | 筛选快照每日同步与启动补跑开关；测试类路径下置 `false` |
 | `server.shutdown` | `graceful` | SIGTERM 时等待在途请求（含 SSE） |
 | `server.port` | 未设置 → 8080 | 应用端口 |
 | `management.server.port` | `8081` | 独立管理端口 |
@@ -173,7 +175,7 @@ curl -s http://127.0.0.1/health   # ok
 
 | 问题 | 证据 | 影响 |
 | --- | --- | --- |
-| `XQ_TOKEN` 只出现在 `.env.example`/`compose.yaml`/README，没有代码读取 | 全仓 grep 只有这三处 | 雪球相关工具（若有）拿不到 token；当前 33 个工具里没有直接依赖雪球的实现，属于**部分实现/待确认** |
+| `XQ_TOKEN` 只出现在 `.env.example`/`compose.yaml`/README，没有代码读取 | 全仓 grep 只有这三处 | 雪球相关工具（若有）拿不到 token；当前 34 个工具里没有直接依赖雪球的实现，属于**部分实现/待确认** |
 | `micrometer-registry-prometheus` 已引入但只暴露 `health` | `app/pom.xml`、`application.yml` | 指标端点不可用；Prometheus 采集在阶段 4 才规划 |
 | `.env.example` 说令牌「至少 32 字符」，代码只校验非空 + ASCII | `ApiTokenProperties.java` | 弱令牌能启动，安全靠文档约束 |
 | 静态文件白名单逐个硬编码 | `SecurityConfig.PUBLIC_PATHS` | 新增顶层静态文件要同时改安全配置，否则被 401 |

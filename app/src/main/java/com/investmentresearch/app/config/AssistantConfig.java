@@ -31,6 +31,7 @@ import com.investmentresearch.core.port.ResearchNotesPort;
 import com.investmentresearch.core.port.ResearchPort;
 import com.investmentresearch.core.port.ScreenPort;
 import com.investmentresearch.core.port.SearchPort;
+import com.investmentresearch.core.port.StockScreenPort;
 import com.investmentresearch.core.port.SectorPort;
 import com.investmentresearch.core.port.SegmentPort;
 import com.investmentresearch.core.port.ShareholderPort;
@@ -68,6 +69,7 @@ import com.investmentresearch.core.tool.ResolveCompanyTool;
 import com.investmentresearch.core.tool.ReviewReportsTool;
 import com.investmentresearch.core.tool.SaveJudgmentTool;
 import com.investmentresearch.core.tool.ScreenCandidatesTool;
+import com.investmentresearch.core.tool.ScreenStocksTool;
 import com.investmentresearch.core.tool.SectorRotationTool;
 import com.investmentresearch.core.tool.SegmentsTool;
 import com.investmentresearch.core.tool.ShareholdersTool;
@@ -131,6 +133,7 @@ public class AssistantConfig {
             NewsPort news,
             SectorPort sectors,
             ScreenPort screen,
+            StockScreenPort stockScreen,
             StrategyPort strategy,
             ReviewPort review,
             ResearchMemoryPort memory,
@@ -162,6 +165,7 @@ public class AssistantConfig {
                         new NewsEventsTool(news, schemas),
                         new SectorRotationTool(sectors, schemas),
                         new ScreenCandidatesTool(screen, schemas),
+                        new ScreenStocksTool(screen, stockScreen, schemas),
                         new StrategyPlanTool(strategy, schemas),
                         new SaveJudgmentTool(review, schemas),
                         new ReviewReportsTool(review, schemas),

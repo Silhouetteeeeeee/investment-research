@@ -28,10 +28,12 @@
 ```bash
 cd /d/Programming/investment-research
 export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10        # 本机 JDK 21 位置
-./mvnw verify                    # 期望 core 229 / data 153 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY，并 export APP_SKILLS_DIR=../skills）
+./mvnw verify                    # 先 unset DEEPSEEK_API_KEY，并 export APP_SKILLS_DIR=../skills
 ./mvnw -q spotless:check         # 期望退出 0
 git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 ```
+
+（提交基线是 core 226 / data 175 / app 107；当前本地工作区因未提交的 `AgentEngine`/`AgentEngineTest` 改动（+3 个用例，不属于参数化筛选特性）会显示 core 229。）
 
 - 单模块构建必须 `-pl <mod> -am`，裸 `-pl data` 会用本地仓库里的旧 `core` jar。
 - 离线可用：`./mvnw -o ...`。
@@ -60,8 +62,8 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 | SSE 事件 | 聊天：`state` `text` `discard` `tool` `meter` `done` `error` `warning`（`SseEmitter` 600s，虚拟线程）；交易：`phase` `monitor` `tool` `thinking` `text` `heartbeat`（30 分钟，`TradingBroadcaster`） |
 | Agent | `core.agent.AgentEngine` → `HarnessAgent.streamEvents`，`maxIters=10`、`temperature=0.3`、`CompactionConfig.triggerTokens(80_000)`；交易侧独立 `tradingEngine`（`prompts/trading.md`，maxTurns=14、压缩阈值 120_000） |
 | 模型 | 默认 `deepseek:deepseek-v4-flash`（`AgentProperties.DEFAULT_MODEL`）；无 key → `UnavailableEngine` |
-| 工具 | 聊天注册 33 个、交易注册 37 个（多 `get_trading_state`/`save_trade_plan`/`save_trading_journal`/`save_trading_experience`）；`tool-schemas.json` 38 条（`load_skill` 由框架提供为 `load_skill_through_path`；`web_search` 与 4 个交易工具为 Java 新增，schema 手写）；18 个时效工具不缓存 |
-| 数据 | `var/app.db`（Flyway V1–V13，42 张业务表 + 2 张系统表）、`var/runs/*.json`、`var/sessions/`、`var/workspace/`、`var/trading/experience.md`（Agent 维护的长期交易经验，`.bak` 为上一版） |
+| 工具 | 聊天注册 34 个、交易注册 38 个（多 `get_trading_state`/`save_trade_plan`/`save_trading_journal`/`save_trading_experience`）；`tool-schemas.json` 39 条（`load_skill` 由框架提供为 `load_skill_through_path`；`web_search`、4 个交易工具与 `screen_stocks` 为 Java 新增，schema 手写）；18 个时效工具不缓存 |
+| 数据 | `var/app.db`（Flyway V1–V14，44 张业务表 + 2 张系统表）、`var/runs/*.json`、`var/sessions/`、`var/workspace/`、`var/trading/experience.md`（Agent 维护的长期交易经验，`.bak` 为上一版） |
 | 追踪 | OTel traces 按需经 OTLP/HTTP 导出（`OTEL_EXPORTER_OTLP_ENDPOINT`，留空为 no-op）；`app/config/TracingConfig` 建 SDK，`AgentEngine` 挂 `OtelTracingMiddleware`；指标走 `/api/metrics` |
 | Prompt | `core/src/main/resources/prompts/system.md`；skill 正文 `skills/<name>/SKILL.md`（15 个） |
 | 金标准 | `core/src/test/resources/golden/**`、`fixtures/*.db`、`data/src/test/resources/wiremock/**`（由 `tools/golden/gen_golden.py`、`tools/fixtures/record.py` 生成） |
@@ -73,12 +75,14 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 
 分支 `feat/trading-agent` 新增**后台模拟交易 Agent**（2026-11-07，纯模拟盘）：盘前计划 → 盘中按计划自动成交 → 午盘/收盘复盘，交易日门禁、`/api/trading/*` 与「交易」页；未合并到 `main`。
 
+同一分支加入**全市场参数化筛选 `screen_stocks`**（2026-11-09）：每日 15:30 同步行情与财务快照到 `screen_quote` / `screen_finance`（V14），工具只读本地快照，`filters` 为空时退回 `screen_candidates`。
+
 **真实链路覆盖**：有一个可选的 `LiveSkillSmoke`（`LIVE_SMOKE=1` + `DEEPSEEK_API_KEY` 才跑，默认 `verify` 不执行）检查真实模型的 skill 路由；完整问答（引用 → 运行详情 → 刷新回放）仍靠人工实跑，新会话接手后第一件值得做的事就是跑一次。
 
 ## 6. 改动怎么做（摘要，详见 `docs/handover/CLAUDE_HANDOVER.md`）
 
 - **新增工具**：Python 侧先有同名工具 → schema 由 `tools/golden/gen_golden.py` 生成（不手写；Python 没有的 Java 新工具才手工追加 schema，并在 `ToolSchemasTest` 注明）→ 在 `core/tool/` 新建类（公司类继承 `CompanyTool`）→ 需要新数据先加 `core/port` 再在 `data/adapter` 实现 → 在 `AssistantConfig.toolRegistry` 按 Python 顺序注册 → 补 skill 工具规则与测试。
-- **新增迁移**：新建 `data/src/main/resources/db/migration/sqlite/V14__xxx.sql`，**不改已发布的 V1–V13**。
+- **新增迁移**：新建 `data/src/main/resources/db/migration/sqlite/V15__xxx.sql`，**不改已发布的 V1–V14**。
 - **改 SSE**：`core/service/AskService` 构造事件 → 同步改 `frontend/app.js` 解析分支与 `docs/handover/API_AND_INTERFACE.md` → `AskServiceTest` 断言事件顺序。
 - **工作方式**：TDD（先写失败测试）、小步提交（`feat(area): …` / `fix(area): …`）、改完 `./mvnw verify` + `spotless:check` 双绿；代码注释以中文为主，讲「为什么」；有分歧的决策记在本地台账 `.superpowers/sdd/<plan>/progress.md`（git 忽略）。
 

@@ -14,10 +14,12 @@
 ```bash
 cd /d/Programming/investment-research
 export JAVA_HOME=/c/Users/dudu/.jdks/ms-21.0.10
-./mvnw verify                    # 期望：core 207 / data 146 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY）
+./mvnw verify                    # 期望：core 226 / data 175 / app 107，BUILD SUCCESS（先 unset DEEPSEEK_API_KEY）
 ./mvnw -q spotless:check         # 期望：退出 0
 git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 ```
+
+提交基线是 core 226 / data 175 / app 107；当前本地工作区因未提交的 `AgentEngine`/`AgentEngineTest` 改动（+3 个用例，不属于参数化筛选特性）会显示 core 229。
 
 若数字与本文不符，**以代码和实跑为准**，并更新本目录对应文档。
 
@@ -58,7 +60,7 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 
 ### 5.2 新增一张表 / 迁移
 
-1. 新建 `data/src/main/resources/db/migration/sqlite/V13__xxx.sql`；**不要改已发布的 V1–V12**。
+1. 新建 `data/src/main/resources/db/migration/sqlite/V15__xxx.sql`；**不要改已发布的 V1–V14**。
 2. 复合主键表用 `TransactionTemplate` delete+insert；单主键表可用 `BaseMapper.insertOrUpdate`。
 3. 复杂/动态 SQL 放 Mapper 注解或 JdbcTemplate，不要拼用户输入。
 4. 补 `ConversationRepositoryTest` 式的「新库 schema」断言。
@@ -79,7 +81,7 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 
 | 坑 | 说明 |
 | --- | --- |
-| 工具数 33 / 37 vs 38 | schema 文件 38 条（含 `load_skill`、Java 新增 `web_search` 与 4 个交易工具），聊天注册 33 个、交易注册 37 个（聊天 33 + 4）；`load_skill` 由 AgentScope `SkillLoadTool` 提供，模型侧叫 `load_skill_through_path` |
+| 工具数 34 / 38 vs 39 | schema 文件 39 条（含 `load_skill`、Java 新增 `web_search`、4 个交易工具与 `screen_stocks`），聊天注册 34 个、交易注册 38 个（聊天 34 + 4）；`load_skill` 由 AgentScope `SkillLoadTool` 提供，模型侧叫 `load_skill_through_path` |
 | 大盘会话不能带公司 | `AgentEngine.ask` 对 `MARKET` 传空默认公司，否则工具会把「MARKET」当公司名 |
 | 工具结果缓存 | 时效性工具在 `UNCACHED_TOOLS` 里；改缓存语义两处都要看 |
 | `raw` 只落库不下发 | SSE 的 `done.message` 没有 `raw`；证据接口从库里 `raw` 取 |

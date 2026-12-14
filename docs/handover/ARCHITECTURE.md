@@ -14,16 +14,16 @@ graph TD
     subgraph core["core（领域与编排，无框架 Web/DB 依赖）"]
         C1["service: AskService / QuestionRouter / ContextMeter / CompanyResolver"]
         C2["agent: AgentEngine / AgentFactory / ToolCallCache / StreamListener"]
-        C3["tool: ToolRegistry / 33 个 ResearchTool / ToolSchemas"]
-        C4["port: 29 个端口接口"]
+        C3["tool: ToolRegistry / 38 个 ResearchTool / ToolSchemas"]
+        C4["port: 34 个端口接口"]
         C5["domain / citation / run / research / valuation"]
     end
     subgraph data["data（上游与持久化实现）"]
         D1["adapter/eastmoney · f10 · finance · market · memory"]
         D2["persistence: MyBatis-Plus Mapper/Entity、会话仓库、缓存库"]
         D3["upstream: RestClientUpstreamClient"]
-        D4["sync: StockMasterSync"]
-        D5["db/migration/sqlite: Flyway V1–V13"]
+        D4["sync: StockMasterSync / ScreenDataSync"]
+        D5["db/migration/sqlite: Flyway V1–V14"]
     end
     A1 --> C1
     A1 --> C2
@@ -84,7 +84,7 @@ graph LR
 | `askExecutor` | `app.api.ApiConfig` | `newVirtualThreadPerTaskExecutor()`，SSE 工作线程 |
 | `toolSchemas` | `AssistantConfig` | `ToolSchemas.loadDefault()` 读 `/tool-schemas.json` |
 | `companyResolver` | `AssistantConfig` | 包 `CompanyDirectory`（data 的 `StockDirectoryAdapter`） |
-| `toolRegistry` | `AssistantConfig` | 前 32 个按 Python 顺序注册，末尾追加 Java 新增的 `web_search` |
+| `toolRegistry` | `AssistantConfig` | Python 32 个保持相对顺序；Java 新增的 `screen_stocks` 插在 `screen_candidates` 之后，`web_search` 追加末尾（聊天共 34 个） |
 | `agentProperties` | `AssistantConfig` | 读 `APP_SKILLS_DIR` / `APP_DATA_DIR`；默认模型 `deepseek:deepseek-v4-flash`、`maxTurns=10` |
 | `runStore` | `AssistantConfig` | `FileRunStore(dataDir/runs)`，保留 200 份 |
 | `questionRouter` / `contextMeter` | `AssistantConfig` | 路由与占用估算 |
@@ -95,7 +95,8 @@ graph LR
 | Mapper 扫描 | `data.config.MybatisPlusConfig` | `@MapperScan("com.investmentresearch.data.persistence")` |
 | `MemoryImportRunner` | `app.config` | `ApplicationRunner`，按 `APP_MEMORY_IMPORT` 导入旧档案 |
 | `StockMasterSync.refresh` | `data.sync` | `@Scheduled(cron="0 0 6 * * *")` 每日 06:00 刷新股票主表 |
-| `tradingContext` / `tradingToolRegistry` / `tradingEngine` | `TradingConfig` | 交易 Agent 的提示词上下文、聊天 33 个工具 + 4 个交易工具、独立引擎（同为 `UnavailableEngine` 回落） |
+| `ScreenDataSync.daily` / `catchUp` | `data.sync` | `@Scheduled(cron="0 30 15 * * MON-FRI", zone="Asia/Shanghai")` 同步筛选行情 + 财务快照；启动时快照为空或落后 >3 天补跑；`app.screen.sync-enabled` 控制 |
+| `tradingContext` / `tradingToolRegistry` / `tradingEngine` | `TradingConfig` | 交易 Agent 的提示词上下文、聊天 34 个工具 + 4 个交易工具、独立引擎（同为 `UnavailableEngine` 回落） |
 | `tradingService` / `tradingExecutor` / `tradingScheduler` | `TradingConfig` | 阶段编排、盘中按计划成交、定时与补跑 |
 | `tradingDayGate` / `quoteCache` / `tradingView` / `tradingBroadcaster` / `tradingExperience` | `TradingConfig` | 交易日门禁、盘中报价缓存、只读页面视图、交易 SSE、Agent 维护的长期经验文档（`var/trading/experience.md`） |
 
@@ -226,6 +227,22 @@ flowchart LR
 - 没有公司也没有当前会话、但是概念问法 → `Route.code="GENERAL"`（名称「问答」），进模型，不绑默认公司。
 - 都没有 → 保留当前会话；无当前会话 → warning，不建会话。
 
+### 5.4 参数化筛选快照
+
+```mermaid
+flowchart LR
+    EM["东财 clist（行情，约 56 页）"] --> MS["ScreenMarketSource"]
+    EF["东财 RPT_LICO_FN_CPD（业绩报表，约 7 期）"] --> FS["ScreenFinanceSource"]
+    MS --> SY["ScreenDataSync（15:30 + 启动补跑）"]
+    FS --> SY
+    SY -->|"事务内整表替换 / upsert"| SQ[("screen_quote / screen_finance")]
+    SQ --> AD["ScreenSnapshotAdapter"]
+    AD --> SC["StockScreen（过滤/排序/截断）"]
+    SC --> TOOL["ScreenStocksTool → 聊天/交易 Agent"]
+```
+
+同步失败保留上一份快照；工具查询只读两张表，`as_of` 取行情 `trade_date`。`filters` 为空时 `ScreenStocksTool` 透传 `screen_candidates` 的结果并标 `mode=quant`。
+
 ## 6. 数据抓取、处理、存储分别在哪
 
 | 环节 | 位置 |
@@ -234,9 +251,9 @@ flowchart LR
 | 解析/清洗 | 各适配器内部；共享工具类 `EastmoneySupport`、`DatacenterSupport`、`ValuationSupport`（eastmoney）、`F10Support`、`FinanceSupport`、`MarketSupport`，测试侧还有 `EastmoneyTestSupport`/`F10TestSupport` |
 | 纯计算 | `core/research/**`（市场分类、新闻、板块、筛选、策略、复盘）与 `core/valuation` |
 | 持久化 | `data/persistence/**`：MyBatis-Plus Mapper 做 CRUD，JdbcTemplate/TransactionTemplate 做 upsert、动态 SQL、多语句事务 |
-| 进程内缓存 | 各适配器的 `ConcurrentHashMap` 短 TTL；`ToolCallCache` 按会话缓存工具结果（17 个时效性工具除外），有容量与 30 分钟 TTL 上限 |
+| 进程内缓存 | 各适配器的 `ConcurrentHashMap` 短 TTL；`ToolCallCache` 按会话缓存工具结果（18 个时效性工具除外），有容量与 30 分钟 TTL 上限 |
 | 文件 | `var/runs/*.json`（运行原文）、`var/sessions/**`（AgentScope 状态）、`var/workspace/`（harness 工作区） |
-| 数据库 | `var/app.db`（Flyway V1–V13） |
+| 数据库 | `var/app.db`（Flyway V1–V14） |
 
 ## 7. 架构问题与技术债（代码可见）
 

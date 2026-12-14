@@ -20,6 +20,7 @@
 | `app.trading.poll-seconds` | 否 | 盘中等价轮询间隔（秒），默认 10；可用 `APP_TRADING_POLL_SECONDS` 覆盖。 |
 | `APP_SOURCES_DISABLED` | 否 | 逗号分隔的数据源 id。命中后不再请求该上游。id 见 `docs/DATA_SOURCES.md`。 |
 | `APP_SOURCES_MIN_INTERVAL_MS` | 否 | 同一主机两次请求的最小间隔，默认 300。乐咕至少 1000。 |
+| `APP_SCREEN_SYNC_ENABLED` | 否 | 全市场筛选快照（行情 + 财务）的每日同步开关，默认 `true`；设成 `false` 后不抓上游，选股仍读上一份快照。 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 否 | OTLP/HTTP collector 根地址（自动补 `/v1/traces`）；留空则不启用 tracing。可选 `OTEL_SERVICE_NAME`、`OTEL_TRACES_SAMPLER_ARG`、`OTEL_SDK_DISABLED`。 |
 
 `.env`、`*.db`、`var/` 已在 `.gitignore` 中，密钥不要提交。
@@ -75,6 +76,9 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar
 | 行业板块与板块日线 | 同花顺 `q.10jqka.com.cn` 页面分页、`d.10jqka.com.cn/v6/line` |
 | 快讯 / 新闻 | 财联社 `cls.cn`、东财 `np-weblist`、新浪财经、CCTV 新闻联播 |
 | 涨停池 | 东财 `push2ex` |
+| 全市场筛选快照 | 东财 `push2` clist（行情）+ `datacenter-web` `RPT_LICO_FN_CPD`（业绩报表） |
+
+全市场参数化筛选 `screen_stocks` 只读本地 `screen_quote` / `screen_finance`：仅持有单实例锁的进程在周一至周五 15:30（Asia/Shanghai）同步，启动时若快照缺失或落后超过 3 个自然日会补跑；开关是 `APP_SCREEN_SYNC_ENABLED`。盘中查询拿到的是上一交易日收盘，响应里的 `as_of` 会标明日期；同步失败保留上一份快照。
 
 各上游的端点、缓存、延迟、许可状态和关闭方式以 `docs/DATA_SOURCES.md` 为准（代码登记表 `DataSourceCatalog`）。
 页面固定提示「仅供个人参考，数据可能延迟」。仓库里没有这些站点的授权记录；公开展示前按该文档的清单核对，未授权的源用 `APP_SOURCES_DISABLED` 关掉。
@@ -118,7 +122,7 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar
 
 ## 工具
 
-前 32 个的注册顺序与 Python `assistant.tools.schemas()` 一致；第 33 个 `web_search` 是 Java 新增的联网搜索工具：
+Python 的 32 个工具保持原有相对顺序；`screen_stocks`（参数化全市场筛选）与 `web_search` 是 Java 新增，`screen_stocks` 插在 `screen_candidates` 之后，`web_search` 追加在末尾（聊天共 34 个工具，交易 Agent 再继承 4 个交易工具）：
 
 `resolve_company`、`get_company_profile`、`get_finance`、`get_financial_history`、
 `get_segments`、`get_management`、`get_shareholders`、`get_peers`、`get_dividends`、
@@ -126,12 +130,14 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar
 `get_earnings_forecasts`、`get_institutional_research`、`get_research_notes`、
 `get_analyst_views`、`get_announcements`、`get_valuation`、`calc_valuation`、
 `get_market_overview`、`get_news_events`、`get_sector_rotation`、`screen_candidates`、
+`screen_stocks`、
 `build_strategy_plan`、`save_daily_judgment`、`review_research_reports`、
 `list_research_memory`、`read_research_memory`、`append_research_record`、
 `update_research_record`、`record_conclusion_change`、`web_search`。
 
 `calc_valuation` 有 `check` / `scenario` / `terminal` 三种 `mode`；`skills/` 下
-`business_model` 之外的十四个 skill 正文与 Python 逐字一致（`business_model` 没有快照用例）。
+`business_model` 之外的十三个 skill 正文与 Python 逐字一致（`business_model` 没有快照用例；
+`stock_screening` 补充了 Java 独有的 `screen_stocks` 用法，快照同步更新，不再与 Python 逐字一致）。
 
 ## 已知差异
 

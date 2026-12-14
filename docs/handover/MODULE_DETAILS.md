@@ -26,7 +26,7 @@
 
 | 类 | 职责 | 关键成员 |
 | --- | --- | --- |
-| `AgentEngine` | 装配 `HarnessAgent`；把 AgentScope 事件映射成 SSE/运行记录；引用校验；工具缓存 | `AskResult ask(long, String code, String name, String question, StreamListener)`、`deleteSession(long)`；`UNCACHED_TOOLS`（17 个）、`CompanyPromptMiddleware(order=100)` |
+| `AgentEngine` | 装配 `HarnessAgent`；把 AgentScope 事件映射成 SSE/运行记录；引用校验；工具缓存 | `AskResult ask(long, String code, String name, String question, StreamListener)`、`deleteSession(long)`；`UNCACHED_TOOLS`（18 个）、`CompanyPromptMiddleware(order=100)` |
 | `AgentFactory` | 用 `ModelRegistry.resolve(model, apiKey)` 创建引擎 | `static AssistantEngine create(ToolRegistry, AgentProperties, String apiKey)` |
 | `AgentProperties` | 模型/skill/数据目录/轮次/提示词 | record `(model, skillsDir, dataDir, maxTurns, promptResource, fullTrace)`（4 参便捷构造器保留）；默认 `deepseek:deepseek-v4-flash`、`skills`、`data`、`10`、`/prompts/system.md`、`false` |
 | `AssistantEngine` | 引擎接口 | `ask(...)`、`deleteSession(...)` |
@@ -63,7 +63,7 @@
 | `CompanyTool` | 公司类工具基类：解析 `company`、钳位、错误文案 |
 | `ToolArguments` | int/double/text 解析 |
 | `MemoryToolSupport` | 记忆工具共用的 section/必填字段/时间格式 |
-| 33 个具体工具 | 见 `API_AND_INTERFACE.md` §3.3；`CalcValuationTool` 支持 check/scenario/terminal；`WebSearchTool` 是唯一非 Python 移植工具 |
+| 38 个具体工具 | 聊天 34 个 + 交易 4 个，见 `API_AND_INTERFACE.md` §3.3；`CalcValuationTool` 支持 check/scenario/terminal；`WebSearchTool`、4 个交易工具与 `ScreenStocksTool` 是 Java 新增（Python 无同名实现） |
 
 公司类工具的参数默认值与钳位统一写在各自的 `CompanyTool` 子类里（见 `API_AND_INTERFACE.md` 表）。
 
@@ -91,10 +91,13 @@
 | `NewsEvents` | 事件构造/去重/选择 | `NEWS_LIMIT=12`、`MAX_SUMMARY=260`；分类配额 政策6/产业4/公司3/海外3 |
 | `SectorRotation` | 板块相对强度 | 权重 today .10 / ret_5d .30 / ret_20d .25 / ret_60d .15 / breadth .10 / persistence .05 / ma20 .05；`RS_WINDOW=10` |
 | `Screening` | 量化筛选 | `MIN_BARS=40`、`DEFAULT_LIMIT=15`、`MAX_PER_BOARD=4`、`EXCLUDED_BOARDS={创业板,科创板,北交所}`、权重 trend .35/momentum .30/position .20/volume .15 |
+| `StockScreen` | 参数化全市场筛选（纯逻辑） | `MAX_FILTERS=10`、`MAX_SORTS=3`、`MAX_LIMIT=50`；17 个筛选字段、16 个排序字段；AND 过滤、缺值不满足、null 排最后、代码升序兜底；`boards` 仅 `in`，按 6 位代码前缀映射 |
 | `Strategy` | 条件式仓位 | `TOLERANCES={保守,稳健,积极}`、`RISK_MULTIPLIER` 低1.0/中1.0/高0.85/极高0.7、`REDUCE_OVER=5`、`AT_CAP_BAND=5`、`BUY_HEADROOM=15` |
 | `Review` | 复盘 | `HORIZON=5`、`MAX_REPORTS=20`、`MAX_CANDIDATES=8`、`ROUND_TRIP_COST_PCT=0.12`、`RANGE_BAND_PCT=3.0` |
 | `MemoryRules` | 档案校验 | 六组枚举白名单；单字段 20KB / 单记录 50KB；id 正则 `F\d{3,}`/`H\d{3,}`；`dedupeKey` |
 | `MemoryException` | 档案业务异常 | — |
+
+`core.domain.screen`：`ScreenFilter`、`ScreenSort`、`StockScreenQuery`、`ScreenQuote`、`ScreenFinance`（筛选参数与行情/财务快照的纯数据 record，数值缺失用 `null`）。
 
 ### 1.5 `core.run`
 
@@ -156,6 +159,9 @@
 | `NewsAdapter` | `NewsPort` | `CLS + 东财 + 央视 + 海外`，`NewsEvents` 选事件 |
 | `SectorAdapter` | `SectorPort` | 同花顺行业 + 板块日线 + 基准；进程内 600s |
 | `ScreenAdapter` | `ScreenPort` | 新浪全市场快照 + 东财日线；`HISTORY_DAYS=140`、`MAX_WORKERS=10`、进程内 900s |
+| `ScreenSnapshotAdapter` | `StockScreenPort` | 只读 `screen_quote` / `screen_finance`，不做上游 IO；行情表为空 → 失败「行情快照尚未同步」；`as_of` 取最新 `trade_date` |
+| `ScreenMarketSource` | 无（`ScreenDataSync` 使用） | 东财 clist 全市场行情，`pz=100` 分页（约 56 页）；`trade_date` 取整批 `f124` 最大值，缺失时退化为系统日期并记 WARN |
+| `ScreenFinanceSource` | 无（`ScreenDataSync` 使用） | 东财 `RPT_LICO_FN_CPD` 按 `REPORTDATE` 分页（`pageSize=500`）；最近 4 个季度 + 4 个年报去重，只留 `A股`，同代码取 `UPDATE_DATE` 最新 |
 | `StrategyAdapter` | `StrategyPort` | 纯计算；市场状态缺省时调 `MarketPort.overview()` |
 | `ReviewAdapter` | `ReviewPort` | 存档 + 复盘；`MAX_WORKERS=8`、`HISTORY_LIMIT=400`、进程内 900s |
 | `KlineAdapter` | `KlinePort` | 腾讯 `fqkline` 优先（前复权，500 根/次）、东财 `fqt=1` 兜底；落 `kline_daily`，同一天最多请求一次，收盘后刷新；两家都挂时返回旧缓存 |
@@ -167,10 +173,13 @@
 - `JdbcTemplate` 存储：`ResearchCacheStore`（白名单表名，`ResearchCache` 枚举 10 项）、`DailyReportStore`、`ResearchMemoryStore`、`KlineDailyStore`（`kline_daily`，按 `code + trade_date` upsert）。
 - `ConversationRepositoryImpl`：`create/find/recent/messages/append/updateUsage/delete`；`append` 在事务里用 `INSERT ... SELECT MAX(seq)+1 ... RETURNING seq` 取序号并 touch 会话；读消息时跳过无法解析的 payload。
 - `TradingRepositoryImpl`（`TradingRepository`）：交易 9 张表的读写；成交用条件 UPDATE `claim`（`PENDING → FILLED`）保证同一计划项只成交一次；`expirePendingItems` 收盘作废过期委托；`markRunningPhasesError` 在启动时清理中断阶段。
+- `ScreenSnapshotStore`（`JdbcTemplate`）：`screen_quote` 在事务内整表替换（DELETE + 批量 INSERT），`screen_finance` 按 `(code, report_date)` upsert；`latestTradeDate` / `latestFetchedAt` 供工具填 `as_of`。
 
 ### 2.4 定时任务
 
 `StockMasterSync.refresh`：`@Scheduled(cron="0 0 6 * * *")`，`PAGE_SIZE=100`、字段 `f12,f14`、市场参数 `m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23`，先抓完所有页再一个事务写入。
+
+`ScreenDataSync.daily`：`@Scheduled(cron="0 30 15 * * MON-FRI", zone="Asia/Shanghai")`，一次同步行情 + 财务；`@EventListener(ApplicationReadyEvent)` 在快照为空或最新 `trade_date` 早于今天 3 个自然日以上时补跑；`app.screen.sync-enabled=false` 时（测试环境）完全跳过、不打上游。行情 + 财务都成功后在一个事务里写两张表，任一整体失败保留上一份快照。
 
 ## 3. `app`
 
