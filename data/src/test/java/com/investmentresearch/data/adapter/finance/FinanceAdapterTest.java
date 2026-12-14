@@ -269,7 +269,7 @@ class FinanceAdapterTest {
     private DisclosureSync disclosureSync() {
         return new DisclosureSync(
                 session.getMapper(FinDisclosureMapper.class),
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + "/api/data/v1/get",
                 transactions,
                 clock);
@@ -283,7 +283,7 @@ class FinanceAdapterTest {
                 metricsMapper,
                 session.getMapper(FinDisclosureMapper.class),
                 session.getMapper(StockMapper.class),
-                new RestClientUpstreamClient(),
+                RestClientUpstreamClient.allowingLoopback(),
                 server.baseUrl() + SINCE_PATH,
                 clock,
                 transactions,
