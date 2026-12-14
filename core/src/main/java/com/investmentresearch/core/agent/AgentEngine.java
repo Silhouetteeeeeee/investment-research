@@ -80,6 +80,7 @@ public final class AgentEngine implements AssistantEngine {
 
     private static final String USER_ID = "default";
     private static final String COMPANY_KEY = "defaultCompany";
+    private static final String SCOPE_KEY = "questionScope";
     /** 会话级引用注册表在会话目录里的文件名；只在本类的 get/save 中使用。 */
     private static final String SOURCES_KEY = "sources";
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -147,8 +148,8 @@ public final class AgentEngine implements AssistantEngine {
                         properties.maxTurns(),
                         toolSchemas);
         recorder.start(conversationId, question);
-        // Python api.py:71 —— 大盘问题不绑公司，否则工具会把「MARKET」当成公司名去解析
-        String defaultCompany = QuestionRouter.MARKET_CODE.equals(code) ? "" : code;
+        // 大盘和通用问答都不绑公司，否则工具会把 MARKET / GENERAL 当成公司名去解析
+        String defaultCompany = QuestionRouter.bindsCompany(code) ? code : "";
         RunState state = new RunState(conversationId, defaultCompany, listener, recorder);
         // 续聊可引用上一轮的来源；压缩会把历史里的工具结果换成摘要，所以另存一份注册表
         Map<String, Source> registry = knownSources(conversationId);
@@ -156,7 +157,8 @@ public final class AgentEngine implements AssistantEngine {
                 RuntimeContext.builder()
                         .userId(USER_ID)
                         .sessionId(Long.toString(conversationId))
-                        .put(COMPANY_KEY, defaultCompany == null ? "" : defaultCompany)
+                        .put(COMPANY_KEY, defaultCompany)
+                        .put(SCOPE_KEY, code == null ? "" : code)
                         .put(RunState.class, state)
                         .build();
 
@@ -892,14 +894,17 @@ public final class AgentEngine implements AssistantEngine {
         @Override
         public Mono<String> onSystemPrompt(
                 Agent agent, RuntimeContext context, String systemPrompt) {
-            String company =
-                    context == null ? null : context.get(COMPANY_KEY, String.class);
-            String text =
-                    systemPrompt
-                            + "\n\n当前默认公司："
-                            + (company == null || company.isBlank()
-                                    ? "未指定（大盘/市场问题不需要公司）"
-                                    : company);
+            String company = context == null ? null : context.get(COMPANY_KEY, String.class);
+            String scope = context == null ? null : context.get(SCOPE_KEY, String.class);
+            String label;
+            if (company != null && !company.isBlank()) {
+                label = company;
+            } else if (QuestionRouter.GENERAL_CODE.equals(scope)) {
+                label = "未指定（概念和普通问题直接回答，不要当成某家公司）";
+            } else {
+                label = "未指定（大盘/市场问题不需要公司）";
+            }
+            String text = systemPrompt + "\n\n当前默认公司：" + label;
             text +=
                     "\n\n本轮工具调用最多 "
                             + maxTurns

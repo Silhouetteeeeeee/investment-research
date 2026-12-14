@@ -128,9 +128,9 @@ sequenceDiagram
     AS->>CR: find(conversationId)
     AS->>QR: route(currentCode, currentName, question)
     QR-->>AS: Route(code, name, reset)
-    alt 未识别公司
+    alt 未识别，且不是概念问题
         AS->>SW: warning 事件
-    else 识别成功
+    else 公司 / 大盘 / 通用问答
         AS->>CR: create(...)（必要时）
         AS->>SW: state 事件
         AS->>CR: append(user message)
@@ -221,8 +221,9 @@ flowchart LR
 
 ### 5.3 会话切换
 
-- 问题里出现公司（六位代码优先，其次名称，名称更长者优先）→ `Route.code` 为该代码；与当前会话 `primaryCode` 不同则 `reset=true`，开新会话并提示「已切换到 …」。
-- 问题里出现大盘词且没有点名公司（或只有「它/该股」这类指代词）→ `Route.code="MARKET"`，同样开新会话。
+- 问题里出现公司（全名、别名、代码一起看；重叠取更长；名称压过另一家的裸代码；二字要有边界）→ `Route.code` 为该公司；与当前会话 `primaryCode` 不同则 `reset=true`，开新会话并提示「已切换到 …」。
+- 问题是大盘（强词，或「市场/新闻/政策/策略/情绪/走势」再加时间、怎么样、有什么）且没有点名公司 → `Route.code="MARKET"`。概念问法（什么是市盈率、什么是市场风险）不算大盘。当前公司会话里用「它/该股」指代则留下该公司。
+- 没有公司也没有当前会话、但是概念问法 → `Route.code="GENERAL"`（名称「问答」），进模型，不绑默认公司。
 - 都没有 → 保留当前会话；无当前会话 → warning，不建会话。
 
 ## 6. 数据抓取、处理、存储分别在哪
@@ -247,7 +248,7 @@ flowchart LR
 | `ContextMeter` 为了校验完整解析一遍 `tool-schemas.json` 再丢弃 | `ContextMeter.java:61` | 启动多一次 JSON 解析，无害 |
 | `ToolCallCache` 曾无容量/TTL 上限（已修：每会话 200 条 / 500 会话 / 30 分钟 TTL，LRU 淘汰） | `ToolCallCache.java` | 长会话内存增长已受控；500 个会话同时活跃时才会驱逐未删的旧会话 |
 | `FileRunStore.prune` 把目录里所有 `*.json` 都当运行文件 | `FileRunStore.java:100` | 目录里放别的 JSON 会被误删 |
-| 路由用宽泛子串匹配大盘词（“市场”“新闻”“政策”…） | `QuestionRouter.java:21-35` | 无关问题可能被路由成大盘会话 |
+| ~~路由用宽泛子串匹配大盘词（“市场”“新闻”“政策”…）~~ 已收紧：这六个词要搭配时间或问法，概念问法走 `GENERAL` | `QuestionRouter` | — |
 | `ConversationController` 每个请求多次 `find`/`messages` 扫描，无事务 | `ConversationController.java:100,116,133,189,245` | 会话消息多时重复查询 |
 | 静态资源白名单与前端文件列表硬编码耦合 | `SecurityConfig.java:20-33` | 新增文件容易 401 |
 | `data` 模块 17.7k 行、20+ 适配器，缺一层统一的「按域取数」抽象 | `data/adapter/**` | 各适配器各自实现缓存/新鲜度/分页 |

@@ -3,6 +3,7 @@ package com.investmentresearch.core.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.investmentresearch.core.domain.Source;
+import com.investmentresearch.core.service.QuestionRouter;
 import com.investmentresearch.core.domain.ToolResult;
 import com.investmentresearch.core.domain.ToolSchema;
 import com.investmentresearch.core.run.FileRunStore;
@@ -99,6 +100,27 @@ class AgentEngineTest {
 
         assertThat(tool.defaultCompanies).containsExactly("");
         assertThat(allText(model.calls().get(0))).contains("未指定（大盘/市场问题不需要公司）");
+    }
+
+    @Test
+    void general_question_does_not_bind_a_default_company() {
+        ScriptedModel model =
+                new ScriptedModel(
+                        ScriptedModel.toolCall("get_market_overview", Map.of()),
+                        ScriptedModel.text("市盈率是股价除以每股收益。"));
+        FakeMarketTool tool = new FakeMarketTool();
+
+        engine(model, tool)
+                .ask(
+                        1,
+                        QuestionRouter.GENERAL_CODE,
+                        QuestionRouter.GENERAL_NAME,
+                        "什么是市盈率",
+                        new RecordingListener());
+
+        assertThat(tool.defaultCompanies).containsExactly("");
+        assertThat(allText(model.calls().get(0)))
+                .contains("未指定（概念和普通问题直接回答，不要当成某家公司）");
     }
 
     @Test
