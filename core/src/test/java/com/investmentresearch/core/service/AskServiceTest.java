@@ -141,7 +141,8 @@ class AskServiceTest {
         assertThat(created.primaryCode()).isEqualTo(QuestionRouter.GENERAL_CODE);
         assertThat(created.primaryName()).isEqualTo(QuestionRouter.GENERAL_NAME);
         assertThat(created.title()).isEqualTo("问答 · 什么是市盈率");
-        assertThat(types(sink)).containsExactly("state", "meter", "done");
+        assertThat(types(sink)).containsExactly("state", "meter", "text", "done");
+        assertThat(String.valueOf(sink.events.get(2).get("delta"))).endsWith(PublicNotice.RESEARCH);
         assertThat(sink.events.get(0))
                 .containsEntry("code", QuestionRouter.GENERAL_CODE)
                 .containsEntry("name", "问答")
