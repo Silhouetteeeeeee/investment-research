@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | 上下文压缩只配了 `triggerTokens`（聊天默认 55_000、交易 120_000），没有 Python 的 55k 软阈值摘要与裁剪 | 已确认（有意简化）；阈值已按 harness 估算偏差调到 55k，压缩丢 sources 导致 `[?]` 的问题已由会话级 `sources.json` 补偿（2026-11-09） | `AgentEngine`、`ContextMeter`；README「已知差异」 | 若要追平，需要事件映射到摘要步骤；成本高，先不动 |
 | 2 | 运行记录缺 `stream`、`message_count`、`input_chars`、`system_share`、`tool_share`、`system_prompt_hash`、`tools_hash`；`prompts`/`skills`/`calls` 恒为空数组 | 已确认 | `RunRecorder`；README 已知差异 | 详情页因此显示「消息 0 条 · system 0%」，需要时补字段 |
-| 3 | `fin_disclosure` 表没有任何写入者，披露触发的财报刷新不会生效 | 已确认 | `FinanceAdapter.java:46` 注释 | 要么接 `stock/disclosure_service.py`，要么删掉这段逻辑 |
+| 3 | ~~`fin_disclosure` 表没有任何写入者~~ **已修**：`DisclosureSync` 从东财预约披露写入，实际披露日更新时重抓财报 | 已修 | `DisclosureSync`、`FinanceAdapter.stale` | 上游失败时记 WARN，退回 7 天缓存 |
 | 4 | `XQ_TOKEN` / 雪球数据未接入 | 已确认 | 全仓无代码读取；仅 `.env.example`/`compose.yaml`/README | 明确从范围内移除或补实现 |
 | 5 | Python `audit.py` 的 skill 路由审计未迁（只迁了引用校验） | 待确认是否有意 | 无 `audit_answer`/`loaded_skills` 对应物 | 需要作者确认 |
 | 6 | 自选股/watchlist、桌面端、Streamlit、CLI、`stock/briefing.py`、`finance_scheduler.py` 未迁 | 已确认（按设计非目标或延期） | 迁移设计「非目标」 | 除 `finance_scheduler` 外均为明确非目标 |
@@ -33,7 +33,7 @@
 | T5 | 阶段超时只中断线程，若引擎不响应中断仍可能残留半成品（阶段已标 ERROR） | 已确认 | `TradingScheduler.runPhase` | 唯一副作用是可能多一次上游调用 |
 | T6 | 交易页无自动化测试；SSE/思考流只能人工看 | 已确认 | Task 14 手测记录 | 前端回归靠人工 |
 | T7 | 交易无手续费之外的税费/融资成本，T+1 只按「今日买入」数量扣减可用 | 已确认（模拟盘简化） | `TradingRules` | 与真实券商略有差异 |
-| T8 | 多实例部署时会重复调度 | 已确认（单实例前提） | `TradingScheduler` 无分布式锁 | 与迁移设计「单实例前提」一致 |
+| T8 | ~~多实例部署时会重复调度~~ **已修**：数据目录上的文件锁，没拿到锁的进程跳过交易调度和股票主表定时刷新 | 已修 | `FileSingleInstanceLock`、`TradingScheduler`、`StockMasterSync.scheduledRefresh` | 副本必须共享 `APP_DATA_DIR` 这把锁才互斥 |
 
 ## 2. 已知缺陷与技术债
 
@@ -68,7 +68,7 @@
 | 20 | 未使用的符号：`AgentProperties.defaults()`、`Screening.SHORTLIST_SIZE`、`SectorRotation.LEADER_LIMIT`、`Review.MAX_REPORTS` | core | 低 |
 | 21 | `ContextMeter` 为校验完整解析 `tool-schemas.json` 再丢弃 | `ContextMeter.java:61` | 低 |
 | 22 | `ResolveCompanyTool` 的错误文案写成「company 参数…」，实参名是 `name_or_code` | `ResolveCompanyTool.java:48` | 低（误导模型） |
-| 23 | 测试默认地址用了 `push2test` 域名 | `StockMasterSync.java:45` | 中（见 §3） |
+| 23 | ~~测试默认地址用了 `push2test` 域名~~ **已修**：默认 `https://push2.eastmoney.com/api/qt/clist/get` | `StockMasterSync.DEFAULT_ENDPOINT` | — |
 | 24 | `V7__announcement.sql` 缺末尾分号（Flyway 仍能执行） | 迁移文件 | 极低 |
 | 25 | 没有 CI 配置 | 仓库根 | 中（回归靠人工） |
 

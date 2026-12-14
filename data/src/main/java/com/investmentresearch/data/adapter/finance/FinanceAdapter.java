@@ -18,6 +18,7 @@ import com.investmentresearch.data.persistence.FinIncomeEntity;
 import com.investmentresearch.data.persistence.FinIncomeMapper;
 import com.investmentresearch.data.persistence.FinMetricsEntity;
 import com.investmentresearch.data.persistence.FinMetricsMapper;
+import com.investmentresearch.data.adapter.eastmoney.DisclosureSync;
 import com.investmentresearch.data.persistence.StockMapper;
 import com.investmentresearch.data.upstream.UpstreamClient;
 import java.time.Clock;
@@ -43,8 +44,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Repository
 public class FinanceAdapter implements FinancePort {
-    // 与 Python 一致。fin_disclosure 暂时没人写，披露日历触发重抓在本阶段不会生效，
-    // 新财报最多晚 7 天出现；补上日历同步（Phase 2）后这条豁免自然消失
+    // 与 Python 的 7 天缓存一致。披露日是否更新由 fin_disclosure.actual_date 决定，
+    // 行由 DisclosureSync 写入；日历上游失败时 ensure 只记日志，这里退回按天数判断。
     static final int DEFAULT_CACHE_DAYS = 7;
     static final int TREND_PERIODS = FinanceSnapshot.DEFAULT_TREND_PERIODS;
     static final String DEFAULT_ENDPOINT =
@@ -67,6 +68,7 @@ public class FinanceAdapter implements FinancePort {
     private final String endpoint;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final DisclosureSync disclosureSync;
 
     @Autowired
     public FinanceAdapter(
@@ -78,7 +80,8 @@ public class FinanceAdapter implements FinancePort {
             StockMapper stockMapper,
             UpstreamClient upstreamClient,
             @Value("${app.finance-url:" + DEFAULT_ENDPOINT + "}") String endpoint,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            DisclosureSync disclosureSync) {
         this(
                 balanceMapper,
                 incomeMapper,
@@ -89,7 +92,8 @@ public class FinanceAdapter implements FinancePort {
                 upstreamClient,
                 endpoint,
                 Clock.systemDefaultZone(),
-                transactionManager);
+                transactionManager,
+                disclosureSync);
     }
 
     public FinanceAdapter(
@@ -103,6 +107,32 @@ public class FinanceAdapter implements FinancePort {
             String endpoint,
             Clock clock,
             PlatformTransactionManager transactionManager) {
+        this(
+                balanceMapper,
+                incomeMapper,
+                cashflowMapper,
+                metricsMapper,
+                disclosureMapper,
+                stockMapper,
+                upstreamClient,
+                endpoint,
+                clock,
+                transactionManager,
+                null);
+    }
+
+    public FinanceAdapter(
+            FinBalanceMapper balanceMapper,
+            FinIncomeMapper incomeMapper,
+            FinCashflowMapper cashflowMapper,
+            FinMetricsMapper metricsMapper,
+            FinDisclosureMapper disclosureMapper,
+            StockMapper stockMapper,
+            UpstreamClient upstreamClient,
+            String endpoint,
+            Clock clock,
+            PlatformTransactionManager transactionManager,
+            DisclosureSync disclosureSync) {
         this.balanceMapper = balanceMapper;
         this.incomeMapper = incomeMapper;
         this.cashflowMapper = cashflowMapper;
@@ -113,6 +143,7 @@ public class FinanceAdapter implements FinancePort {
         this.endpoint = endpoint;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.disclosureSync = disclosureSync;
     }
 
     @Override
@@ -325,6 +356,10 @@ public class FinanceAdapter implements FinancePort {
         }
         if (age.compareTo(Duration.ofMinutes(30)) < 0) {
             return false;
+        }
+        // 先把披露日历补上再比报告期。同步失败时表保持原样，下面的比较退回「没有更新的披露」。
+        if (disclosureSync != null) {
+            disclosureSync.ensure(code);
         }
         // 表由 V8 建好；真查不出来就是真故障，交给外层折成失败，不再假装新鲜
         String disclosed = disclosureMapper.latestDisclosedPeriod(code);

@@ -11,6 +11,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -19,6 +21,8 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class StockDirectoryAdapter implements CompanyDirectory {
+    private static final Logger LOG = LoggerFactory.getLogger(StockDirectoryAdapter.class);
+
     static final long FAILURE_COOLDOWN_MS = 60_000;
 
     private final StockMapper stockMapper;
@@ -108,9 +112,14 @@ public class StockDirectoryAdapter implements CompanyDirectory {
             try {
                 sync.refresh();
                 lastFailureAt = 0;
-            } catch (UpstreamException ignored) {
-                // 上游失败保持空表；冷却 60s 后再试，避免每次解析都等一次超时
+            } catch (UpstreamException error) {
+                // 上游失败保持空表；冷却 60s 后再试，避免每次解析都等一次超时。
+                // 以前这里把异常吃掉，列表失败时所有公司查询会静默空转一整分钟。
                 lastFailureAt = System.currentTimeMillis();
+                LOG.warn(
+                        "股票主表刷新失败，{} 秒内不再重试",
+                        FAILURE_COOLDOWN_MS / 1000,
+                        error);
             }
         }
     }

@@ -25,6 +25,11 @@ import com.investmentresearch.data.persistence.FinBalanceEntity;
 import com.investmentresearch.data.persistence.FinBalanceMapper;
 import com.investmentresearch.data.persistence.FinCashflowEntity;
 import com.investmentresearch.data.persistence.FinCashflowMapper;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.investmentresearch.data.adapter.eastmoney.DisclosureSync;
 import com.investmentresearch.data.persistence.FinDisclosureMapper;
 import com.investmentresearch.data.persistence.FinIncomeEntity;
 import com.investmentresearch.data.persistence.FinIncomeMapper;
@@ -51,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
+import org.slf4j.LoggerFactory;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -80,8 +86,20 @@ class FinanceAdapterTest {
 
     @TempDir Path tempDir;
 
+    private static final String DISCLOSURE_BODY =
+            "{\"success\":true,\"result\":{\"pages\":1,\"data\":[{"
+                    + "\"SECURITY_CODE\":\"600600\",\"SECURITY_NAME_ABBR\":\"青岛啤酒\","
+                    + "\"REPORT_DATE\":\"2026-09-30 00:00:00\","
+                    + "\"FIRST_APPOINT_DATE\":\"2026-10-29 00:00:00\","
+                    + "\"FIRST_CHANGE_DATE\":null,\"SECOND_CHANGE_DATE\":null,"
+                    + "\"THIRD_CHANGE_DATE\":null,"
+                    + "\"ACTUAL_PUBLISH_DATE\":\"2026-10-29 00:00:00\"}]}}";
+
     private WireMockServer server;
     private String jdbcUrl;
+    private UnpooledDataSource dataSource;
+    private DataSourceTransactionManager transactions;
+    private Clock clock;
     private SqlSession session;
     private FinBalanceMapper balanceMapper;
     private FinIncomeMapper incomeMapper;
@@ -105,8 +123,8 @@ class FinanceAdapterTest {
         Path database = tempDir.resolve("stock.db");
         Files.copy(SNAPSHOT, database, StandardCopyOption.REPLACE_EXISTING);
         jdbcUrl = "jdbc:sqlite:" + database.toAbsolutePath().toString().replace('\\', '/');
-        UnpooledDataSource dataSource =
-                new UnpooledDataSource("org.sqlite.JDBC", jdbcUrl, null, null);
+        dataSource = new UnpooledDataSource("org.sqlite.JDBC", jdbcUrl, null, null);
+        transactions = new DataSourceTransactionManager(dataSource);
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(
@@ -126,7 +144,7 @@ class FinanceAdapterTest {
         StockMapper stockMapper = session.getMapper(StockMapper.class);
         FinDisclosureMapper disclosureMapper = session.getMapper(FinDisclosureMapper.class);
 
-        Clock clock =
+        clock =
                 Clock.fixed(
                         LocalDate.of(2026, 10, 30)
                                 .atStartOfDay()
@@ -144,7 +162,7 @@ class FinanceAdapterTest {
                         new RestClientUpstreamClient(),
                         server.baseUrl() + SINCE_PATH,
                         clock,
-                        new DataSourceTransactionManager(dataSource));
+                        transactions);
     }
 
     @AfterEach
@@ -188,6 +206,88 @@ class FinanceAdapterTest {
         Map<String, Object> snapshot = FinanceSnapshot.build(List.of(row), 8, "测试");
 
         assertThat((List<?>) snapshot.get("trend")).hasSize(1);
+    }
+
+    @Test
+    void disclosure_sync_writes_calendar_and_refreshes_fresh_cache() throws Exception {
+        clearDisclosures();
+        server.stubFor(
+                get(urlPathEqualTo("/api/data/v1/get"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(DISCLOSURE_BODY)));
+        DisclosureSync sync = disclosureSync();
+
+        sync.ensure("600600");
+        sync.ensure("600600");
+        server.verify(1, getRequestedFor(urlPathEqualTo("/api/data/v1/get")));
+
+        FinanceAdapter wired = financeWith(sync);
+        ToolResult result = wired.finance("600600");
+
+        assertThat(result.ok()).isTrue();
+        assertThat(result.asOf()).isEqualTo("2026-09-30");
+        assertThat(session.getMapper(FinDisclosureMapper.class).latestDisclosedPeriod("600600"))
+                .isEqualTo("2026-09-30");
+    }
+
+    @Test
+    void disclosure_sync_failure_is_logged_and_keeps_the_cache() throws Exception {
+        clearDisclosures();
+        server.stubFor(
+                get(urlPathEqualTo("/api/data/v1/get"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "text/plain")
+                                        .withBody("not-json")));
+        Logger logger = (Logger) LoggerFactory.getLogger(DisclosureSync.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            DisclosureSync sync = disclosureSync();
+            sync.ensure("600600");
+            ToolResult result = financeWith(sync).finance("600600");
+
+            assertThat(result.ok()).isTrue();
+            assertThat(result.asOf()).isEqualTo("2026-06-30");
+            assertThat(session.getMapper(FinDisclosureMapper.class).latestDisclosedPeriod("600600"))
+                    .isNull();
+            assertThat(appender.list)
+                    .anyMatch(
+                            event ->
+                                    event.getLevel() == Level.WARN
+                                            && event.getFormattedMessage().contains("披露日历刷新失败"));
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    private DisclosureSync disclosureSync() {
+        return new DisclosureSync(
+                session.getMapper(FinDisclosureMapper.class),
+                new RestClientUpstreamClient(),
+                server.baseUrl() + "/api/data/v1/get",
+                transactions,
+                clock);
+    }
+
+    private FinanceAdapter financeWith(DisclosureSync sync) {
+        return new FinanceAdapter(
+                balanceMapper,
+                incomeMapper,
+                cashflowMapper,
+                metricsMapper,
+                session.getMapper(FinDisclosureMapper.class),
+                session.getMapper(StockMapper.class),
+                new RestClientUpstreamClient(),
+                server.baseUrl() + SINCE_PATH,
+                clock,
+                transactions,
+                sync);
     }
 
     @Test

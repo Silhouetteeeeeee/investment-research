@@ -84,7 +84,7 @@ git log --oneline -5             # 期望 HEAD 是 12b6585 或之后
 | 工具结果缓存 | 时效性工具在 `UNCACHED_TOOLS` 里；改缓存语义两处都要看 |
 | `raw` 只落库不下发 | SSE 的 `done.message` 没有 `raw`；证据接口从库里 `raw` 取 |
 | 消息顺序 | `message.seq` 用 `INSERT ... SELECT MAX(seq)+1 ... RETURNING`，别改自增 |
-| `fin_disclosure` 没人写 | 相关刷新逻辑目前是死分支，别当 bug 修 |
+| 披露日历 | `DisclosureSync` 写 `fin_disclosure`；上游失败只记 WARN，财报退回 7 天缓存 |
 | `.idea/workspace.xml` 可能有真实 key | 不要复制；如确认是真实密钥，提醒用户轮换 |
 | 前端 README 过时 | 以 `docs/handover/CONFIGURATION_AND_DEPLOYMENT.md` 与根 `README.md` 为准 |
 

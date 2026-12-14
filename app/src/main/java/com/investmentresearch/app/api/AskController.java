@@ -4,8 +4,11 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.investmentresearch.app.config.AssistantConfig;
 import com.investmentresearch.core.agent.AssistantEngine;
+import com.investmentresearch.core.service.AskErrorCodes;
 import com.investmentresearch.core.service.AskService;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Executor;
@@ -21,6 +24,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 public class AskController {
+    private static final Logger LOG = LoggerFactory.getLogger(AskController.class);
     private static final long TIMEOUT_MS = 10 * 60 * 1000L;
 
     private final Executor executor;
@@ -80,30 +84,30 @@ public class AskController {
         try {
             if (engine instanceof AssistantConfig.UnavailableEngine unavailable) {
                 // 照 assistant/api.py:220-225：启动失败也回 error 事件，而不是让流空转到超时。
-                // reason 只含环境变量名，不含密钥值。
-                writer.send(error("助手不可用：" + unavailable.reason()));
+                // reason 只含环境变量名，不含密钥值，而且只写日志。
+                LOG.warn(
+                        "助手不可用 code={} reason={}",
+                        AskErrorCodes.ASSISTANT_UNAVAILABLE,
+                        unavailable.reason());
+                writer.send(unavailableError());
                 return;
             }
             service.ask(conversationId, question, writer);
         } catch (Throwable failure) {
-            // Anything escaping the service would leave the client hanging until the
-            // 10-minute timeout, so end the stream with the Python outer-except copy.
-            writer.send(error("助手不可用：" + textOf(failure)));
+            // 逃出服务的异常不能让客户端空等到 10 分钟超时。页面只看稳定错误码，原文留在日志。
+            LOG.warn("助手不可用 code={}", AskErrorCodes.ASSISTANT_UNAVAILABLE, failure);
+            writer.send(unavailableError());
         } finally {
             writer.complete();
         }
     }
 
-    private static Map<String, Object> error(String text) {
+    private static Map<String, Object> unavailableError() {
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("type", "error");
-        event.put("text", text);
+        event.put("code", AskErrorCodes.ASSISTANT_UNAVAILABLE);
+        event.put("text", AskErrorCodes.ASSISTANT_UNAVAILABLE_TEXT);
         return event;
-    }
-
-    /** Python's {@code f"{error}"}: an exception without a message contributes nothing. */
-    private static String textOf(Throwable failure) {
-        return failure.getMessage() == null ? "" : failure.getMessage();
     }
 
     /** Python {@code int(raw_cid) if raw_cid else None}: bad ids fall back to a new conversation. */

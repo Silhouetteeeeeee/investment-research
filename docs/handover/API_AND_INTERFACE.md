@@ -55,7 +55,7 @@
 - 响应头：`Cache-Control: no-cache`、`X-Accel-Buffering: no`（禁止 Nginx 缓冲）。
 - 超时：`SseEmitter` 10 分钟（`AskController.TIMEOUT_MS`）。超时会中断工作线程（`FutureTask.cancel(true)`，Reactor `blockLast` 随即取消上游订阅），再结束 emitter；已拿到的部分不落库，会话里会留一条 `error` 消息。
 - 线程：实际工作跑在 `askExecutor`（虚拟线程池，`ApiConfig`）。
-- 未配置 `DEEPSEEK_API_KEY` 时，引擎是 `UnavailableEngine`，直接推一条 `{"type":"error","text":"助手不可用：请先设置环境变量 DEEPSEEK_API_KEY"}`，不建会话。
+- 未配置 `DEEPSEEK_API_KEY` 时，引擎是 `UnavailableEngine`，直接推一条 `{"type":"error","code":"assistant_unavailable","text":"助手不可用"}`，不建会话。缺密钥的原因只写日志。
 
 ### `GET /api/trading/experience`
 
@@ -111,7 +111,7 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
 | `discard` | — | 模型开始调工具时，丢弃本轮已流出的草稿文本 |
 | `tool` | `name`、`company`、`ok`、`cached`、`duration_ms` | 每次工具执行结束 |
 | `done` | `conversation_id`、`title`、`message`、`usage` | 成功收尾 |
-| `error` | `text`、`conversation_id`、`run` | 引擎抛异常；`text` 形如「研究失败：<message>」 |
+| `error` | `code`、`text`、`conversation_id`、`run` | 引擎抛异常。`code` 为 `research_failed`，`text` 固定「研究失败」；异常原文只进日志和运行记录 |
 
 `usage` 结构（`ContextMeter.usage`）：
 

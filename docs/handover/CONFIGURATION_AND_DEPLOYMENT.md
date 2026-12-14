@@ -42,7 +42,7 @@ Tracing 只导出 traces（`invoke_agent` / `chat` / `execute_tool` span，来�
 | key | 值 | 含义 |
 | --- | --- | --- |
 | `spring.lifecycle.timeout-per-shutdown-phase` | `30s` | 优雅停机单阶段超时 |
-| `spring.datasource.url` | `jdbc:sqlite:file:${APP_DATA_DIR:./var}/app.db?busy_timeout=5000` | 单文件 SQLite，5 秒忙等 |
+| `spring.datasource.url` | `jdbc:sqlite:file:${APP_DATA_DIR:./var}/app.db?busy_timeout=5000&journal_mode=WAL` | 单文件 SQLite，WAL，5 秒忙等 |
 | `spring.datasource.driver-class-name` | `org.sqlite.JDBC` | 驱动 |
 | `spring.datasource.hikari.maximum-pool-size` | `4` | 连接池上限；SQLite 单写者，池子不宜大 |
 | `spring.flyway.locations` | `classpath:db/migration/sqlite` | 迁移脚本目录（在 `data` 模块资源里） |

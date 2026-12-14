@@ -149,7 +149,7 @@ TokenAuthFilter.doFilterInternal                     app/security/TokenAuthFilte
 | Controller 层 | `ConversationController`/`ResearchController` 把「不存在」映射为 404；参数非法映射为 400 |
 | 安全层 | 未认证 → 401 JSON `{"error":"unauthorized"}` |
 | 启动期 | 令牌缺失/非 ASCII → 启动失败；`tool-schemas.json` 缺失 → `IllegalStateException` |
-| 前端 | 401 → 弹令牌输入；SSE `error` → 在气泡里展示「研究失败：…」并允许打开运行详情 |
+| 前端 | 401 → 弹令牌输入；SSE `error` → 在气泡里展示「研究失败」并允许打开运行详情。异常原文不在 `text` 里 |
 
 **不会发生**：错误被静默丢弃后回答成功——`error` 事件与 `error` 消息至少有一条落地（`AskServiceTest` 覆盖）。
 

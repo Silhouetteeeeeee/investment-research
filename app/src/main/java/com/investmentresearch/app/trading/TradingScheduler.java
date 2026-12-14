@@ -2,6 +2,7 @@ package com.investmentresearch.app.trading;
 
 import com.investmentresearch.app.config.TradingProperties;
 import com.investmentresearch.core.agent.StreamListener;
+import com.investmentresearch.core.port.SingleInstanceLock;
 import com.investmentresearch.core.agent.ToolEvent;
 import com.investmentresearch.core.domain.trade.PhaseRecord;
 import com.investmentresearch.core.domain.trade.TradingPhase;
@@ -48,8 +49,10 @@ public final class TradingScheduler {
     private final TradingBroadcaster broadcaster;
     private final TradingProperties props;
     private final Clock clock;
+    private final SingleInstanceLock instanceLock;
 
     private final AtomicBoolean phaseRunning = new AtomicBoolean();
+    private final AtomicBoolean followerLogged = new AtomicBoolean();
     private final AtomicReference<String> premarketRetriedDate = new AtomicReference<>();
     private final ExecutorService phaseExecutor =
             Executors.newSingleThreadExecutor(
@@ -70,7 +73,8 @@ public final class TradingScheduler {
             TradingRepository repo,
             TradingBroadcaster broadcaster,
             TradingProperties props,
-            Clock clock) {
+            Clock clock,
+            SingleInstanceLock instanceLock) {
         this.service = service;
         this.executor = executor;
         this.gate = gate;
@@ -78,12 +82,13 @@ public final class TradingScheduler {
         this.broadcaster = broadcaster;
         this.props = props;
         this.clock = clock;
+        this.instanceLock = instanceLock == null ? SingleInstanceLock.LEADER : instanceLock;
     }
 
     /** 09:25–09:45 探针窗口：确认交易日才跑盘前；09:45 仍确认不了就判休市。 */
     @Scheduled(cron = "0 25,30,35,40,45 9 * * MON-FRI", zone = "Asia/Shanghai")
     public void preMarketWindow() {
-        if (!props.enabled()) {
+        if (!scheduledLeader()) {
             return;
         }
         LocalDate today = gate.today();
@@ -126,7 +131,7 @@ public final class TradingScheduler {
 
     @Scheduled(cron = "0 35 11 * * MON-FRI", zone = "Asia/Shanghai")
     public void midday() {
-        if (!tradingDay()) {
+        if (!scheduledLeader() || !tradingDay()) {
             return;
         }
         runPhase(date(), TradingPhase.MIDDAY);
@@ -135,7 +140,7 @@ public final class TradingScheduler {
     /** 收盘先过期未成交项，再让模型复盘（权益快照由 TradingService 在调用前写入）。 */
     @Scheduled(cron = "0 5 15 * * MON-FRI", zone = "Asia/Shanghai")
     public void close() {
-        if (!tradingDay()) {
+        if (!scheduledLeader() || !tradingDay()) {
             return;
         }
         String date = date();
@@ -145,7 +150,7 @@ public final class TradingScheduler {
 
     @Scheduled(fixedDelayString = "#{${app.trading.poll-seconds:10} * 1000}")
     public void tick() {
-        if (!props.enabled()) {
+        if (!scheduledLeader()) {
             return;
         }
         if (clock.millis() < nextTickAtMillis) {
@@ -187,6 +192,9 @@ public final class TradingScheduler {
     /** 启动补跑：09:25–14:30 内、确认是交易日且当天还没有计划，才补一次盘前。 */
     @EventListener(ApplicationReadyEvent.class)
     public void catchUp() {
+        if (!leader()) {
+            return;
+        }
         repo.markRunningPhasesError("应用重启中断");
         if (!props.enabled()) {
             return;
@@ -212,6 +220,24 @@ public final class TradingScheduler {
 
     private boolean tradingDay() {
         return props.enabled() && gate.status(gate.today()) == TradingDayGate.Status.TRADING;
+    }
+
+    /** 总开关关掉时不打「非主实例」日志；副本身份只提示一次，避免盘中轮询刷屏。 */
+    private boolean scheduledLeader() {
+        if (!props.enabled()) {
+            return false;
+        }
+        return leader();
+    }
+
+    private boolean leader() {
+        if (instanceLock.leader()) {
+            return true;
+        }
+        if (followerLogged.compareAndSet(false, true)) {
+            LOG.warn("未持有单实例锁，本进程跳过交易定时任务");
+        }
+        return false;
     }
 
     /** 阶段串行：同一时刻只允许一个阶段，超时取消并记 ERROR。 */
