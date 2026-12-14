@@ -493,6 +493,11 @@ class QuestionBankEval {
         Map<String, JsonNode> before = new LinkedHashMap<>();
         baseline.path("questions").forEach(question -> before.put(question.path("id").asText(), question));
 
+        List<String> currentOnly = new ArrayList<>();
+        List<String> unpairedScores = new ArrayList<>();
+        int scored = 0;
+        double sumBefore = 0;
+        double sumNow = 0;
         int matched = 0;
         int passedBefore = 0;
         int passedNow = 0;
@@ -501,8 +506,9 @@ class QuestionBankEval {
         List<Map<String, Object>> changed = new ArrayList<>();
         for (Map<String, Object> item : current) {
             String id = String.valueOf(item.get("id"));
-            JsonNode old = before.get(id);
+            JsonNode old = before.remove(id);
             if (old == null) {
+                currentOnly.add(id);
                 continue;
             }
             matched++;
@@ -516,6 +522,13 @@ class QuestionBankEval {
             }
             Double judgeBefore = judgeTotal(old.path("judge"));
             Double judgeNow = judgeTotal(item.get("judge"));
+            if (judgeBefore != null && judgeNow != null) {
+                scored++;
+                sumBefore += judgeBefore;
+                sumNow += judgeNow;
+            } else if (judgeBefore != null || judgeNow != null) {
+                unpairedScores.add(id);
+            }
             if (wasPassed != isPassed || !Objects.equals(judgeBefore, judgeNow)) {
                 if (wasPassed && !isPassed) {
                     regressions.add(id);
@@ -533,11 +546,15 @@ class QuestionBankEval {
             }
         }
 
-        Double averageBefore =
-                baseline.hasNonNull("judge_average") ? baseline.get("judge_average").asDouble() : null;
-        Double averageNow = judgeAverage(current);
+        // 对同一批题目做配对比较，部分运行和单侧评分缺失都不应改变分母。
+        Double averageBefore = scored == 0 ? null : Math.round(sumBefore / scored * 100) / 100.0;
+        Double averageNow = scored == 0 ? null : Math.round(sumNow / scored * 100) / 100.0;
         Map<String, Object> delta = new LinkedHashMap<>();
         delta.put("matched", matched);
+        delta.put("scored_pairs", scored);
+        delta.put("baseline_only", List.copyOf(before.keySet()));
+        delta.put("current_only", currentOnly);
+        delta.put("unpaired_scores", unpairedScores);
         delta.put("passed_before", passedBefore);
         delta.put("passed_after", passedNow);
         delta.put(
@@ -547,7 +564,7 @@ class QuestionBankEval {
                 "judge_average_change",
                 averageBefore == null || averageNow == null
                         ? null
-                        : Math.round((averageNow - averageBefore) * 100) / 100.0);
+                        : Math.round((sumNow - sumBefore) / scored * 100) / 100.0);
         delta.put("regressions", regressions);
         delta.put("improvements", improvements);
         delta.put("changed", changed);
