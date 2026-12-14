@@ -24,6 +24,11 @@ app:
     # 非交易日不会运行；这里只是总开关
     enabled: ${APP_TRADING_ENABLED:true}
     poll-seconds: 10
+  sources:
+    # 逗号分隔的注册表 id，见 docs/DATA_SOURCES.md。命中后该上游不再发请求。
+    disabled: ${APP_SOURCES_DISABLED:}
+    # 同一主机两次请求的最小间隔。注册表里写了更大间隔的源会再抬高。
+    min-interval-ms: ${APP_SOURCES_MIN_INTERVAL_MS:300}
 
 server:
   # SIGTERM 后停止接收新请求并等待进行中的请求（含 SSE）结束

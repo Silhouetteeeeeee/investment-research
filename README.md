@@ -17,6 +17,8 @@
 | `APP_MEMORY_IMPORT` | 否 | Python 版 `research_memory.db` 的文件路径；启动时在档案为空的前提下一次性导入。 |
 | `APP_TRADING_ENABLED` | 否 | 后台模拟交易开关，默认 `true`；设成 `false` 后盘前/午盘/收盘与盘中轮询都不运行。 |
 | `app.trading.poll-seconds` | 否 | 盘中等价轮询间隔（秒），默认 10；可用 `APP_TRADING_POLL_SECONDS` 覆盖。 |
+| `APP_SOURCES_DISABLED` | 否 | 逗号分隔的数据源 id。命中后不再请求该上游。id 见 `docs/DATA_SOURCES.md`。 |
+| `APP_SOURCES_MIN_INTERVAL_MS` | 否 | 同一主机两次请求的最小间隔，默认 300。乐咕至少 1000。 |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 否 | OTLP/HTTP collector 根地址（自动补 `/v1/traces`）；留空则不启用 tracing。可选 `OTEL_SERVICE_NAME`、`OTEL_TRACES_SAMPLER_ARG`、`OTEL_SDK_DISABLED`。 |
 
 `.env`、`*.db`、`var/` 已在 `.gitignore` 中，密钥不要提交。
@@ -72,6 +74,9 @@ java -jar app/target/app-0.1.0-SNAPSHOT.jar
 | 行业板块与板块日线 | 同花顺 `q.10jqka.com.cn` 页面分页、`d.10jqka.com.cn/v6/line` |
 | 快讯 / 新闻 | 财联社 `cls.cn`、东财 `np-weblist`、新浪财经、CCTV 新闻联播 |
 | 涨停池 | 东财 `push2ex` |
+
+各上游的端点、缓存、延迟、许可状态和关闭方式以 `docs/DATA_SOURCES.md` 为准（代码登记表 `DataSourceCatalog`）。
+页面固定提示「仅供个人参考，数据可能延迟」。仓库里没有这些站点的授权记录；公开展示前按该文档的清单核对，未授权的源用 `APP_SOURCES_DISABLED` 关掉。
 
 盘后取到的 `as_of` 可能是上一交易日，这是上游数据的发布节奏，不是取数错误。
 同花顺板块走页面分页而不是 akshare 的 `/ajax/1/`，两者数据一致，但后者要 `v` cookie；

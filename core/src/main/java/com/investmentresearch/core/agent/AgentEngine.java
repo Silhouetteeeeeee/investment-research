@@ -680,7 +680,7 @@ public final class AgentEngine implements AssistantEngine {
                             callId,
                             getName(),
                             TextBlock.builder()
-                                    .text(UntrustedData.fence(getName(), result.toMessageJson()))
+                                    .text(UntrustedData.fence(getName(), result.toModelJson()))
                                     .build())
                     // 默认状态是 RUNNING，必须显式收尾，否则 ReAct 循环会等下去
                     .withState(ToolResultState.SUCCESS);

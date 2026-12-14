@@ -1,5 +1,7 @@
 package com.investmentresearch.data.upstream;
 
+import com.investmentresearch.core.datasource.DataSourceCatalog;
+import com.investmentresearch.core.datasource.DataSourceSpec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -12,7 +14,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.locks.LockSupport;
 import java.util.zip.GZIPInputStream;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -42,7 +47,11 @@ public class RestClientUpstreamClient implements UpstreamClient {
 
     private final RestClient restClient;
     private final boolean allowLoopback;
+    private final DataSourcePolicy policy;
+    private final Duration minInterval;
+    private final ConcurrentHashMap<String, Long> nextByHost = new ConcurrentHashMap<>();
 
+    /** 测试与录制回放使用：不关源、不等待。生产 Bean 才带上策略和间隔。 */
     public RestClientUpstreamClient() {
         this(false);
     }
@@ -53,7 +62,17 @@ public class RestClientUpstreamClient implements UpstreamClient {
     }
 
     private RestClientUpstreamClient(boolean allowLoopback) {
+        this(DataSourcePolicy.allowAll(), Duration.ZERO, allowLoopback);
+    }
+
+    public RestClientUpstreamClient(DataSourcePolicy policy, Duration minInterval) {
+        this(policy, minInterval, false);
+    }
+
+    public RestClientUpstreamClient(DataSourcePolicy policy, Duration minInterval, boolean allowLoopback) {
         this.allowLoopback = allowLoopback;
+        this.policy = policy == null ? DataSourcePolicy.allowAll() : policy;
+        this.minInterval = minInterval == null || minInterval.isNegative() ? Duration.ZERO : minInterval;
         HttpClient httpClient =
                 HttpClient.newBuilder()
                         .connectTimeout(TIMEOUT)
@@ -89,6 +108,8 @@ public class RestClientUpstreamClient implements UpstreamClient {
         String currentBody = body;
         int redirects = 0;
         for (int attempt = 1; ; attempt++) {
+            guard(currentUrl);
+            pace(currentUrl);
             RawResponse response;
             try {
                 response = attempt(currentMethod, currentUrl, headers, currentBody);
@@ -253,6 +274,63 @@ public class RestClientUpstreamClient implements UpstreamClient {
             }
         }
         return null;
+    }
+
+    private void guard(String url) {
+        DataSourceCatalog.matchUrl(url)
+                .filter(spec -> policy.blocks(spec.id()))
+                .ifPresent(
+                        spec -> {
+                            throw new SourceDisabledException(spec.id());
+                        });
+    }
+
+    /**
+     * 同一主机两次请求至少隔开配置的间隔；注册表里写了更大间隔的源（如乐咕）再抬高。
+     * 间隔为 0 时直接返回，录制回放不会被拖慢。
+     */
+    private void pace(String url) {
+        if (minInterval.isZero()) {
+            return;
+        }
+        Duration wait = minInterval;
+        Optional<DataSourceSpec> spec = DataSourceCatalog.matchUrl(url);
+        if (spec.isPresent() && spec.get().minIntervalMs() > wait.toMillis()) {
+            wait = Duration.ofMillis(spec.get().minIntervalMs());
+        }
+        String host = hostOf(url);
+        long intervalNs = wait.toNanos();
+        while (true) {
+            long now = System.nanoTime();
+            Long scheduled = nextByHost.get(host);
+            if (scheduled == null) {
+                if (nextByHost.putIfAbsent(host, now + intervalNs) == null) {
+                    return;
+                }
+                continue;
+            }
+            if (now >= scheduled && nextByHost.replace(host, scheduled, now + intervalNs)) {
+                return;
+            }
+            if (now < scheduled) {
+                LockSupport.parkNanos(scheduled - now);
+                if (Thread.interrupted()) {
+                    throw new UpstreamException(0, url, new InterruptedException("请求间隔被中断"));
+                }
+            }
+        }
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String host = URI.create(url).getHost();
+            if (host != null && !host.isBlank()) {
+                return host.toLowerCase(Locale.ROOT);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // 非法 URL 仍按整串排队，真正的请求稍后会失败
+        }
+        return url == null ? "" : url;
     }
 
     private static void sleepBeforeRetry(String url) {

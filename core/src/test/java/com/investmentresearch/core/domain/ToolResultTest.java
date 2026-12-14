@@ -55,6 +55,25 @@ class ToolResultTest {
     }
 
     @Test
+    void model_json_adds_vendor_and_delay_without_changing_the_golden_shape() {
+        Source source =
+                new Source(
+                        "finance:605499:2026-06-30",
+                        "财报",
+                        "东鹏饮料 2026-06-30 财务快照",
+                        "2026-06-30",
+                        "2026-10-28 10:00:00");
+        ToolResult result = ToolResult.ok("605499", "2026-06-30", List.of(source), java.util.Map.of());
+
+        String stable = result.toMessageJson();
+        assertFalse(stable.contains("provider"));
+        assertFalse(stable.contains("delay"));
+        String model = result.toModelJson();
+        assertTrue(model.contains("\"provider\": \"新浪财经\""));
+        assertTrue(model.contains("\"delay\":"));
+    }
+
+    @Test
     void failure_has_ok_false_and_error() {
         ToolResult result = ToolResult.failure("000858", "没有财报数据");
 

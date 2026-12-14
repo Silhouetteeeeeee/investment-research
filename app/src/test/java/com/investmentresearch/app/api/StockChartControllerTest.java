@@ -21,6 +21,11 @@ class StockChartControllerTest {
         assertThat(controller.kline("600519", "9999").getBody()).containsEntry("days", 500);
         assertThat(controller.kline("600519", "abc").getBody()).containsEntry("days", 120);
         assertThat(controller.kline("600519", "60").getBody()).containsEntry("days", 60);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> attribution =
+                (Map<String, Object>) controller.kline("600519", "60").getBody().get("attribution");
+        assertThat(attribution).containsEntry("provider", "腾讯证券").containsEntry("as_of", "2026-10-30");
+        assertThat(attribution.get("delay").toString()).isNotBlank();
     }
 
     @Test

@@ -22,6 +22,7 @@
 | GET | `/api/research/companies/{code}?section=&limit=&offset=&status=` | `ResearchController` | 档案详情/分页；`code` 必须 `\d{6}` 否则 404；未知 `section` → 400 `{"error":"unknown section"}`；`limit` 夹到 1..500，默认 200 |
 | POST | `/api/research/companies/{code}/facts/{factId}/confirm` | `ResearchController` | 用户确认待核验事实。正文 `{"basis":""}`：空 basis 表示人工确认；非空必须是结构化 source id（独立核验）。网页/新闻/公告来源 → 400 `{"error":"..."}`；代码或记录不存在 → 404 |
 | GET | `/api/metrics` | `MetricsController` | 系统 CPU/内存 + 各工具调用次数、成功率、平均/P95/P99；进程内存、启动以来，缓存命中不计入 |
+| GET | `/api/data-sources` | `DataSourceController` | 数据源登记：`notice` 与 `sources[]`（id、名称、数据、端点、缓存、延迟、许可、引用前缀）。与 `DataSourceCatalog` 同一份 |
 | GET | `/api/stocks/{code}/kline?days=120` | `StockChartController` | 个股日线（前复权）；`code` 必须 `\d{6}` 否则 404；`days` 夹到 20..500，非法值按 120；优先腾讯、东财兜底，结果落 `kline_daily`；两家都失败且有旧缓存时返回旧缓存 |
 | GET | `/api/trading/state?date=` | `TradingController` | 当日（或指定日）交易状态：账户、持仓、计划、成交、复盘、阶段、tick、规则；只读，不触发上游报价 |
 | GET | `/api/trading/dates` | `TradingController` | 有阶段记录的交易日列表（最近 30 个） |
@@ -35,7 +36,7 @@
 
 ### `GET /api/stocks/{code}/kline`
 
-供会话右侧日 K 面板直接读，不经过模型。响应 `{"code":"600519","days":120,"bars":[{date,open,close,high,low,volume,amount}]}`，`date` 为 `YYYY-MM-DD`，价格为前复权，`volume` 单位是股。
+供会话右侧日 K 面板直接读，不经过模型。响应 `{"code":"600519","days":120,"bars":[{date,open,close,high,low,volume,amount}],"attribution":{...}}`，`date` 为 `YYYY-MM-DD`，价格为前复权，`volume` 单位是股。`attribution` 含 `provider`（腾讯证券）、`fallback`（东方财富）、`delay`、`as_of`（K 线里最晚的日期）。
 
 数据源顺序：腾讯 `fqkline`（一次最多 800 根，这里固定取 500 根）→ 东财 `push2his`（`fqt=1`）。取回后按 `code + trade_date` upsert 进 `kline_daily`；同一只股票当天只请求一次，15:00 前抓过的收盘后再刷新一次。腾讯不返回成交额，此时 `amount` 为 `null`。
 
@@ -130,7 +131,7 @@ rules{initial_capital,lot,max_positions,max_single_position_pct,commission_rate_
   "issues": [...], "run": {"id": "20261031T111246-0da539f0", "file_bytes": 4321} }
 ```
 
-- `sources[i]`：`id`、`label`、`detail`、`as_of`、`fetched_at`、`url`。
+- `sources[i]`：`id`、`label`、`detail`、`as_of`、`fetched_at`、`url`、`provider`、`delay`。后两项由 `DataSourceCatalog` 按引用 id 补上，匹配不到时为空串。模型看到的工具 JSON（`toModelJson`）也会带上非空的 `provider` / `delay`；与 Python 金标准比对的 `toMessageJson()` 不加这两个字段。
 - `trace[i]`：`round`、`name`、`arguments`、`ok`、`company`、`as_of`、`error`、`sources`、`cached`、`duration_ms`。
 - `issues` 只放前 2 条且跳过空串（Python `[:2]` 后过滤）。
 - `text` 一定以固定声明结尾，不依赖模型是否自己写过免责声明。声明全文是 `PublicNotice.RESEARCH`：「以上内容仅为公开信息的整理与情景说明，不构成证券投资咨询，也不构成任何买卖、仓位或目标价建议。市场有风险，决策请独立判断。」模型用了别的句子时，这句仍会再追加一次；已经以这句结尾则不重复。落库的助手消息与 `done.message.text` 相同。
